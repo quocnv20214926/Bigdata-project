@@ -64,6 +64,13 @@ def test_block_top_n_ties_and_small_catalogs():
     assert block_top_n(ids[:1], unit[:1], 0, 1, 5).empty
 
 
+def test_block_top_n_resolves_ties_at_the_cutoff():
+    ids = np.array([10, 20, 30, 40, 50, 60], dtype=np.int64)
+    unit = np.tile(np.array([[1.0, 0.0]], dtype=np.float32), (len(ids), 1))
+    rows = block_top_n(ids, unit, 0, len(ids), 2)
+    check_same(as_lists(rows.to_dict("records")), brute_force(ids, unit, 2))
+
+
 def test_similar_items_on_spark(spark):
     rng = np.random.default_rng(11)
     vectors = rng.normal(size=(300, 8)).astype(np.float32)

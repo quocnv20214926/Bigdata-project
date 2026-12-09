@@ -59,18 +59,24 @@ def block_top_n(ids: np.ndarray, unit: np.ndarray, lo: int, hi: int, n: int,
     sims = unit[lo:hi] @ unit.T
     rows = np.arange(hi - lo)
     sims[rows, lo + rows] = -np.inf                       # a product is not its own neighbour
-    part = np.argpartition(sims, -k, axis=1)[:, -k:]      # the k largest, in no order
-    top = np.take_along_axis(sims, part, axis=1)
-    order = np.lexsort((ids[part], -top), axis=1)        # sim descending, then neighbour id
-    part = np.take_along_axis(part, order, axis=1)
-    top = np.take_along_axis(top, order, axis=1)
-    keep = top > min_sim
-    rank = np.broadcast_to(np.arange(1, k + 1, dtype=np.int32), top.shape)
+    # argpartition is fast, but its choice among values tied at position k is
+    # arbitrary. Include every value at the cutoff before applying the documented
+    # product-id tie break. This matters for identical or near-identical factors.
+    part = np.argpartition(sims, -k, axis=1)[:, -k:]
+    cutoff = np.take_along_axis(sims, part, axis=1).min(axis=1)
+    products, neighbours, values, ranks = [], [], [], []
+    for row, product_id in enumerate(ids[lo:hi]):
+        candidates = np.flatnonzero((sims[row] >= cutoff[row]) & (sims[row] > min_sim))
+        ordered = candidates[np.lexsort((ids[candidates], -sims[row, candidates]))[:k]]
+        products.extend([int(product_id)] * len(ordered))
+        neighbours.extend(ids[ordered])
+        values.extend(sims[row, ordered])
+        ranks.extend(range(1, len(ordered) + 1))
     return pd.DataFrame({
-        "product_id": np.repeat(ids[lo:hi], k)[keep.ravel()],
-        "neighbour_id": ids[part][keep],
-        "sim": top[keep].astype(np.float32),
-        "rank": rank[keep],
+        "product_id": np.asarray(products, dtype=np.int64),
+        "neighbour_id": np.asarray(neighbours, dtype=np.int64),
+        "sim": np.asarray(values, dtype=np.float32),
+        "rank": np.asarray(ranks, dtype=np.int32),
     })
 
 
