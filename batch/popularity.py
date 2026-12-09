@@ -15,13 +15,24 @@ from batch.interactions import event_weight
 
 
 def product_popularity(events: DataFrame) -> DataFrame:
-    """(product_id, category_id, score). A product keeps one category_id (the largest seen)."""
-    return (
-        events.withColumn("weight", event_weight(F.col("event_type")))
-        .where(F.col("weight") > 0)
-        .groupBy("product_id")
-        .agg(F.max("category_id").alias("category_id"), F.sum("weight").alias("score"))
-    )
+    """Weighted popularity and the best-supported known category per product.
+
+    The raw event stream can attach different category IDs to one product. Using
+    the numerically largest ID is arbitrary; choose the category with the most
+    weighted activity instead, breaking ties by the smaller ID. Unknown category
+    IDs still contribute to the product's global popularity score.
+    """
+    weighted = (events.withColumn("weight", event_weight(F.col("event_type")))
+                .where(F.col("weight") > 0))
+    by_category = (weighted.groupBy("product_id", "category_id")
+                   .agg(F.sum("weight").alias("category_score")))
+    totals = by_category.groupBy("product_id").agg(F.sum("category_score").alias("score"))
+    order = Window.partitionBy("product_id").orderBy(F.col("category_score").desc(), F.col("category_id"))
+    categories = (by_category.where(F.col("category_id").isNotNull())
+                  .withColumn("position", F.row_number().over(order))
+                  .where(F.col("position") == 1)
+                  .select("product_id", "category_id"))
+    return totals.join(categories, "product_id", "left").select("product_id", "category_id", "score")
 
 
 def top_global(popularity: DataFrame, n: int) -> DataFrame:
