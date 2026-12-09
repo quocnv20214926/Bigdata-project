@@ -29,6 +29,21 @@ def test_single_user_metrics():
     assert ndcg_at_k([1, 3, 9], truth, 3) == pytest.approx(1.0)
 
 
+def test_duplicate_recommendations_count_once():
+    recs, truth = [1, 1, 2], {1, 2}
+    assert precision_at_k(recs, truth, 3) == pytest.approx(2 / 3)
+    assert recall_at_k(recs, truth, 3) == 1.0
+    assert ndcg_at_k(recs, truth, 3) == pytest.approx(
+        (1 + 1 / math.log2(4)) / (1 + 1 / math.log2(3))
+    )
+
+
+@pytest.mark.parametrize("k", [0, -1])
+def test_invalid_cutoff_is_rejected(k):
+    with pytest.raises(ValueError, match="positive"):
+        precision_at_k([1], {1}, k)
+
+
 def test_spark_metrics_match_python(spark):
     rng = random.Random(7)
     recs_by_user = {u: rng.sample(range(50), 20) for u in range(1, 31)}
@@ -47,6 +62,16 @@ def test_spark_metrics_match_python(spark):
                          ("hit_rate", hit_rate_at_k), ("ndcg", ndcg_at_k)]:
             expected = sum(fn(recs_by_user.get(u, []), t, k) for u, t in truth_by_user.items()) / 35
             assert got[f"{name}@{k}"] == pytest.approx(expected, abs=1e-6), f"{name}@{k}"
+
+
+def test_spark_metrics_count_duplicate_product_once(spark):
+    recs = spark.createDataFrame([(1, 1, 1), (1, 1, 2), (1, 2, 3)],
+                                 ["user_id", "product_id", "rank"])
+    truth = spark.createDataFrame([(1, 1), (1, 2)], ["user_id", "product_id"])
+    got = ranking_metrics(recs, truth, ks=(3,))
+    assert got["precision@3"] == pytest.approx(2 / 3, abs=1e-6)
+    assert got["recall@3"] == 1.0
+    assert got["ndcg@3"] == pytest.approx(ndcg_at_k([1, 1, 2], {1, 2}, 3), abs=1e-6)
 
 
 def test_catalog_coverage(spark):

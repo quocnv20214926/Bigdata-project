@@ -42,7 +42,7 @@ from batch.split import TEST_END, TEST_START
 INTENT_EVENTS = ("cart", "purchase")
 MARKS = {"purchase": "P", "cart": "C", "view": "V"}     # strongest test-period event wins
 EVENT_COLUMNS = ["event_type", "product_id", "category_id"]
-DEFAULT_PRODUCTS = "data/demo/products.parquet"
+DEFAULT_PRODUCTS = "data/demo/products-latest.parquet"
 CANDIDATES_PER_PICK = 50        # buyers drawn per wanted user before checking rec:batch in Redis
 
 
@@ -100,11 +100,12 @@ def score_list(products: list[int], marks: dict[int, str], k: int) -> dict:
     every = set(marks)
     intent = {p for p, m in marks.items() if m in ("C", "P")}
     top = products[:k]
+    distinct = set(top)
     return {
-        "hits": sum(1 for p in top if p in every),
+        "hits": len(distinct & every),
         f"hit@{k}": hit_rate_at_k(top, every, k),
         f"ndcg@{k}": round(ndcg_at_k(top, every, k), 4),
-        "intent_hits": sum(1 for p in top if p in intent),
+        "intent_hits": len(distinct & intent),
         f"intent_ndcg@{k}": round(ndcg_at_k(top, intent, k), 4),
     }
 
@@ -193,16 +194,21 @@ def user_events(spark, source: str, users: list[int], as_of: date, until: date) 
 
 
 def product_table(spark, source: str, cache: str):
-    """product_id -> (category_code, brand, last price), saved to `cache` on the first run."""
+    """product_id -> latest known category/brand and last price, cached on first run."""
     import pandas as pd
 
     path = Path(cache)
     if not path.exists():
         from pyspark.sql import functions as F
 
-        pdf = (spark.read.parquet(source).groupBy("product_id")
-               .agg(F.max("category_code").alias("category_code"), F.max("brand").alias("brand"),
-                    F.max_by("price", "event_time").alias("price"))
+        events = spark.read.parquet(source)
+        pdf = (events.groupBy("product_id")
+               .agg(F.max_by("category_code", F.when(F.col("category_code").isNotNull(),
+                                                     F.col("event_time"))).alias("category_code"),
+                    F.max_by("brand", F.when(F.col("brand").isNotNull(),
+                                             F.col("event_time"))).alias("brand"),
+                    F.max_by("price", F.when(F.col("price").isNotNull(),
+                                             F.col("event_time"))).alias("price"))
                .toPandas())
         path.parent.mkdir(parents=True, exist_ok=True)
         pdf.to_parquet(path, index=False)

@@ -197,5 +197,7 @@ three lists side by side: ALS (`rec:batch`), Item-kNN (`sim:item` of the history
 the user viewed, carted or purchased between `--as-of` and `--until` (default 2019-11-30) are marked
 V, C or P, and each list gets its hits and NDCG@10 against all test-period products and against the
 carted or purchased ones. The first run builds a product table (category, brand, last price) in
-`data/demo/products.parquet`, which takes one pass over the events.
+`data/demo/products-latest.parquet`, which takes one pass over the events. The table uses
+each product's most recent non-null category, brand and price. If `--products` points to a
+cache built by an older version, delete that cache once to rebuild it.
 
