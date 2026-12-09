@@ -90,6 +90,36 @@ def test_marks_and_list_metrics():
     idcg_intent = 1 + 1 / math.log2(3) + 1 / math.log2(4)         # 3 relevant (1, 2, 3)
     assert m["intent_ndcg@3"] == pytest.approx(round((1 / math.log2(4)) / idcg_intent, 4))
     assert demo.score_list([], marks, 3)["hit@3"] == 0.0
+    repeated = demo.score_list([1, 1, 2], {1: "P", 2: "V"}, 3)
+    assert repeated["hits"] == 2 and repeated["intent_hits"] == 1
+    assert repeated["ndcg@3"] < 1.0
+
+
+def test_product_table_uses_latest_known_attributes(spark, tmp_path):
+    from datetime import datetime
+
+    events = spark.createDataFrame(
+        [
+            (datetime(2019, 10, 1), 1, "electronics.audio", "zeta", 10.0),
+            (datetime(2019, 10, 2), 1, "electronics.smartphone", "alpha", 20.0),
+            (datetime(2019, 10, 3), 1, None, None, 30.0),
+            (datetime(2019, 10, 4), 1, None, None, None),
+        ],
+        "event_time timestamp, product_id long, category_code string, brand string, price double",
+    )
+    class InMemorySpark:
+        read = None
+
+    class InMemoryReader:
+        def parquet(self, path):
+            assert path == "events"
+            return events
+
+    in_memory_spark = InMemorySpark()
+    in_memory_spark.read = InMemoryReader()
+    products = demo.product_table(in_memory_spark, "events", str(tmp_path / "products.parquet"))
+    assert demo.label(products, 1) == "alpha smartphone"
+    assert demo.price(products, 1) == "30.00"
 
 
 def redis_with_batch():
