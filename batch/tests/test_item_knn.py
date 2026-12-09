@@ -52,6 +52,14 @@ def test_similarity_matches_python(spark):
         assert got[pair] == pytest.approx(value), pair
 
 
+@pytest.mark.parametrize("kwargs", [
+    {"neighbours": 0}, {"max_items_per_user": 0}, {"min_common_users": 0},
+])
+def test_invalid_similarity_parameters_fail_early(kwargs):
+    with pytest.raises(ValueError, match="must be positive"):
+        KNNParams(**kwargs)
+
+
 def test_identical_products_have_similarity_one(spark):
     rows = [(1, 10, 3), (1, 11, 3), (2, 10, 1), (2, 11, 1)]
     got = sims_dict(item_knn.similarities(interactions(spark, rows), KNNParams(min_common_users=2)))

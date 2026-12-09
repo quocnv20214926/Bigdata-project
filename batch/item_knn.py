@@ -34,6 +34,11 @@ class KNNParams:
     max_items_per_user: int = 50
     min_common_users: int = 2
 
+    def __post_init__(self) -> None:
+        for name in ("neighbours", "max_items_per_user", "min_common_users"):
+            if getattr(self, name) < 1:
+                raise ValueError(f"{name} must be positive")
+
     def as_dict(self) -> dict:
         return asdict(self)
 
