@@ -72,6 +72,49 @@ def test_budget_is_checked_before_writing(spark, redis_db, monkeypatch):
     assert redis_db.dbsize() == 0
 
 
+def test_invalid_rows_are_rejected_before_opening_redis(spark):
+    class NoRedis:
+        def client(self):
+            raise AssertionError("Redis must not be opened for invalid input")
+
+    bad = spark.createDataFrame(
+        [(1, 10, 0.1), (None, 11, 0.2), (2, 12, float("nan")), (3, 13, float("inf"))],
+        "user_id long, product_id long, score double",
+    )
+    with pytest.raises(rl.InvalidBatchData, match="invalid"):
+        rl.load(NoRedis(), rec_batch=bad)
+
+
+def test_global_popularity_rejects_duplicate_and_nonfinite_scores():
+    with pytest.raises(rl.InvalidBatchData, match="repeats"):
+        rl.global_scores([{"product_id": 10, "score": 1.0}, {"product_id": 10, "score": 2.0}])
+    with pytest.raises(rl.InvalidBatchData, match="non-finite"):
+        rl.global_scores([{"product_id": 10, "score": float("inf")}])
+    with pytest.raises(rl.InvalidBatchData, match="empty"):
+        rl.global_scores([])
+
+
+def test_loader_closes_client_if_publication_fails():
+    class BrokenClient:
+        closed = False
+
+        def set(self, *_args):
+            raise RuntimeError("publication failed")
+
+        def close(self):
+            self.closed = True
+
+    client = BrokenClient()
+
+    class Target:
+        def client(self):
+            return client
+
+    with pytest.raises(RuntimeError, match="publication failed"):
+        rl.load(Target())
+    assert client.closed
+
+
 def test_delete_stale_only_touches_numeric_ids_of_its_family(redis_db):
     for i in (1, 2, 3):
         redis_db.zadd(rk.sim_item(i), {5: 0.5})

@@ -19,6 +19,7 @@ How a load runs:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
@@ -36,6 +37,10 @@ SCAN_COUNT = 1000
 
 class BudgetError(RuntimeError):
     """A key family would not fit its Redis budget; nothing was written."""
+
+
+class InvalidBatchData(ValueError):
+    """A table cannot be represented as the expected Redis sorted sets."""
 
 
 @dataclass(frozen=True)
@@ -71,9 +76,35 @@ POP_CAT = Family("pop", rk.pop_cat, "category_id", "product_id", "score")
 
 
 def family_size(df: DataFrame, family: Family) -> tuple[int, int]:
-    """(keys, members) that `df` would write."""
-    row = df.agg(F.countDistinct(family.key_col).alias("keys"), F.count("*").alias("members")).first()
+    """Validate a family and return (keys, members) before any Redis writes."""
+    required = {family.key_col, family.member_col, family.score_col}
+    missing = required - set(df.columns)
+    if missing:
+        raise InvalidBatchData(f"{family.prefix} is missing columns: {sorted(missing)}")
+    score = F.col(family.score_col).cast("double")
+    invalid = (F.col(family.key_col).isNull() | F.col(family.member_col).isNull()
+               | score.isNull() | F.isnan(score) | (F.abs(score) == float("inf")))
+    row = df.agg(F.countDistinct(family.key_col).alias("keys"), F.count("*").alias("members"),
+                 F.sum(F.when(invalid, 1).otherwise(0)).alias("invalid_rows")).first()
+    if not row["members"] or row["invalid_rows"]:
+        raise InvalidBatchData(f"{family.prefix} has {row['members']} rows, "
+                               f"{row['invalid_rows'] or 0} invalid")
     return int(row["keys"]), int(row["members"])
+
+
+def global_scores(rows) -> dict[int, float]:
+    """Validate the small global popularity table before opening Redis."""
+    scores: dict[int, float] = {}
+    for row in rows:
+        product_id, score = row["product_id"], row["score"]
+        if product_id is None or score is None or not math.isfinite(float(score)):
+            raise InvalidBatchData("pop:global has a null ID or a non-finite score")
+        if int(product_id) in scores:
+            raise InvalidBatchData(f"pop:global repeats product_id {product_id}")
+        scores[int(product_id)] = float(score)
+    if not scores:
+        raise InvalidBatchData("pop:global is empty")
+    return scores
 
 
 def check_budget(sizes: dict[str, tuple[int, int]]) -> dict[str, int]:
@@ -100,19 +131,21 @@ def write_family(df: DataFrame, family: Family, target: RedisTarget, writers: in
 
     def write(rows):
         client = target.client()
-        pipe = client.pipeline(transaction=True)
-        keys = members = pending = 0
-        for key_id, items in rows:
-            name = key(key_id)
-            pipe.delete(name)
-            pipe.zadd(name, {int(i["m"]): float(i["s"]) for i in items})
-            keys, members, pending = keys + 1, members + len(items), pending + 1
-            if pending >= batch_keys:
+        try:
+            pipe = client.pipeline(transaction=True)
+            keys = members = pending = 0
+            for key_id, items in rows:
+                name = key(key_id)
+                pipe.delete(name)
+                pipe.zadd(name, {int(i["m"]): float(i["s"]) for i in items})
+                keys, members, pending = keys + 1, members + len(items), pending + 1
+                if pending >= batch_keys:
+                    pipe.execute()
+                    pending = 0
+            if pending:
                 pipe.execute()
-                pending = 0
-        if pending:
-            pipe.execute()
-        client.close()
+        finally:
+            client.close()
         yield keys, members
 
     counts = lists.rdd.mapPartitions(write).collect()
@@ -166,24 +199,27 @@ def load(target: RedisTarget, rec_batch: DataFrame | None = None, sim_item: Data
         old = budget_sizes.get(f.budget, (0, 0))
         budget_sizes[f.budget] = (old[0] + k, old[1] + m)
     global_rows = pop_global.select("product_id", "score").collect() if pop_global is not None else None
-    if global_rows is not None:
+    global_pop = global_scores(global_rows) if global_rows is not None else None
+    if global_pop is not None:
         old = budget_sizes.get("pop", (0, 0))
-        budget_sizes["pop"] = (old[0] + 1, old[1] + len(global_rows))
+        budget_sizes["pop"] = (old[0] + 1, old[1] + len(global_pop))
     estimated = check_budget(budget_sizes)
 
     client = target.client()
-    stats: dict = {"estimated_bytes": estimated, "families": {}}
-    if global_rows is not None:
-        write_zset(client, rk.POP_GLOBAL, {r["product_id"]: r["score"] for r in global_rows})
-        stats["families"][rk.POP_GLOBAL] = {"keys": 1, "members": len(global_rows)}
-    for f, df in tables:
-        written = write_family(df, f, target, writers, batch_keys)
-        keep = {int(r[0]) for r in df.select(f.key_col).distinct().toLocalIterator()}
-        written["stale_deleted"] = delete_stale(client, f, keep)
-        stats["families"][f.prefix] = written
-    stats["last_run"] = set_last_run(client, when)
-    client.close()
-    return stats
+    try:
+        stats: dict = {"estimated_bytes": estimated, "families": {}}
+        if global_pop is not None:
+            write_zset(client, rk.POP_GLOBAL, global_pop)
+            stats["families"][rk.POP_GLOBAL] = {"keys": 1, "members": len(global_pop)}
+        for f, df in tables:
+            written = write_family(df, f, target, writers, batch_keys)
+            keep = {int(r[0]) for r in df.select(f.key_col).distinct().toLocalIterator()}
+            written["stale_deleted"] = delete_stale(client, f, keep)
+            stats["families"][f.prefix] = written
+        stats["last_run"] = set_last_run(client, when)
+        return stats
+    finally:
+        client.close()
 
 
 def inspect(target: RedisTarget, sample: int = 100) -> dict:
