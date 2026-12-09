@@ -31,6 +31,8 @@ Metric definitions for one user with recommendations r_1..r_k and ground truth T
 `precision@k = hits/k`, `recall@k = hits/|T|`, `hit_rate@k = 1 if hits > 0`,
 `ndcg@k = sum(1/log2(i+1) for relevant r_i) / (same sum for min(|T|, k) relevant items at the top)`.
 Each metric is the mean over evaluated users; a user without recommendations scores 0.
+If a recommendation list repeats a product, only its first rank can earn a hit or NDCG gain.
+The Spark implementation applies the same rule before aggregating per-user results.
 
 ## Run
 
