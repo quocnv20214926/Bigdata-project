@@ -78,3 +78,16 @@ def test_delete_stale_only_touches_numeric_ids_of_its_family(redis_db):
     redis_db.set(rl.SIM_ITEM.prefix + "notes", "x")
     assert rl.delete_stale(redis_db, rl.SIM_ITEM, keep={2}) == 2
     assert sorted(redis_db.keys()) == [rk.sim_item(2), rl.SIM_ITEM.prefix + "notes"]
+
+
+def test_write_product_metadata_sets_ttl(spark, redis_db):
+    df = spark.createDataFrame(
+        [(10, 7, "electronics.smartphone", "apple", 999.0)],
+        "product_id long, category_id long, category_code string, brand string, price double",
+    )
+    written = rl.write_product_metadata(df, TARGET, writers=1, batch_keys=10, ttl=3600)
+    assert written == 1
+    assert redis_db.hgetall("batch:prod:10") == {
+        "category_id": "7", "category_code": "electronics.smartphone", "brand": "apple", "price": "999.0",
+    }
+    assert 0 < redis_db.ttl("batch:prod:10") <= 3600

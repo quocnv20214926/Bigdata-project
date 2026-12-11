@@ -54,9 +54,16 @@ than its watermark. To replay from the beginning:
 dc down                                        # Kafka has no volume: the topic is emptied
 docker volume rm recsys_stream-checkpoints     # name: docker volume ls | Select-String checkpoints
 dc up -d redis
-docker exec redis redis-cli FLUSHDB            # WARNING: also deletes Pair 1 keys (rec:batch, sim:item, pop:*)
+python -m streaming.reset_speed                 # preview Pair 2 keys only
+python -m streaming.reset_speed --execute --confirm REBUILD_SPEED_ONLY
 dc up -d --build
 ```
+
+The reset leaves Pair 1's `rec:batch`, `sim:item` and `pop` keys intact. It is
+also required after a crash leaves `rt:meta:active_batch:*`: the events sink
+stops rather than silently replaying partial non-idempotent writes. Replay is
+possible only if Kafka still retains the needed events; `dc down` removes the
+demo Kafka topic, so run the replayer again after startup.
 
 ## 2. Fill the speed layer
 
@@ -115,7 +122,7 @@ keys and the API merges both layers: `source` = `batch`, `realtime` or `both`,
 ## 4. Tests and measurements (send the outputs back for the reports)
 
 ```powershell
-# Unit and end-to-end tests (the Spark test needs Java 17; on Windows run it in WSL)
+# Unit and end-to-end tests (Spark needs Java 17; Windows also needs Hadoop winutils)
 python -m pytest ingestion serving ui streaming -q
 
 # Load test (API and Redis filled): 500 and 1,000 requests/s

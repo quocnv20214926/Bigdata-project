@@ -2,7 +2,7 @@
 
 Pipeline: Kafka topic `events` → Spark Structured Streaming → Redis.
 
-Two streaming queries share one parsed source (`main.py`):
+One `events` query supplies both recommendations and trending (`main.py`):
 
 | Query | Steps | Redis keys | Week |
 |---|---|---|---|
@@ -10,16 +10,16 @@ Two streaming queries share one parsed source (`main.py`):
 | | | `rt:prod:*` product attributes (`sinks/products.py`) | 5 |
 | | | `sim:cooc` (`sinks/cooc.py`) | 4 |
 | | | `rec:rt`, after `sim:cooc` so it uses the fresh similarities (`sinks/realtime.py`) | 5 |
-| `trending` | parse → validate → watermark → 1 h window sliding every 5 min, summed event weights, output mode `update` | `trend:cat`, `trend:global` (`sinks/trending.py`) | 4 |
+| `events` | Same deduplicated rows → 1 h windows sliding every 5 min → incremental Redis totals | `trend:cat`, `trend:global` (`sinks/trending.py`) | 4 |
 
 Redis writes run on the executors (`foreachPartition`); the driver only
-coordinates. Each query has its own checkpoint under `CHECKPOINT_LOCATION`.
+coordinates. The query checkpoint is under `CHECKPOINT_LOCATION/events`.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `main.py` | Configuration, Spark session, source (Kafka or file), the two queries, batch-id guard, progress in `rt:meta:stream` |
+| `main.py` | Configuration, Spark session, source, deduplicated query, batch guard, progress in `rt:meta:stream` |
 | `parsing.py` | JSON → typed columns (`event_ts`, `epoch`), validation, watermark + dedup, event weights |
 | `sinks/user_state.py` | `user:recent`, `user:bought` |
 | `sinks/cooc.py` | Session co-occurrence counts and `sim:cooc` |
@@ -29,7 +29,7 @@ coordinates. Each query has its own checkpoint under `CHECKPOINT_LOCATION`.
 | `redis_conn.py` | One Redis client per Python worker |
 | `monitoring/exporter.py` | Prometheus exporter: stream progress, Kafka end offsets, Redis memory and keys (week 7) |
 | `evaluation/replay_eval.py` | Speed-only offline evaluation: replay through these sinks, next-item Hit Rate (week 7) |
-| `tests/` | Unit tests (fakeredis) and an end-to-end test of both queries |
+| `tests/` | Unit tests, file-source Spark test, opt-in real Kafka → Spark → Redis test |
 
 ## Configuration
 
@@ -38,6 +38,7 @@ Environment variables (defaults in brackets): `KAFKA_BOOTSTRAP`, `KAFKA_TOPIC_EV
 `MAX_OFFSETS_PER_TRIGGER` [50000], `TRIGGER_SECONDS` [5],
 `CHECKPOINT_LOCATION` [/checkpoints/pair2], `EVENT_WATERMARK` [10 minutes],
 `TREND_WINDOW` [1 hour], `TREND_SLIDE` [5 minutes], `SHUFFLE_PARTITIONS` [6],
+`COOC_HORIZON_DAYS` [7], `COOC_MAX_RAW_PAIRS` [500], `STREAM_DRIVER_MEMORY` [2g],
 `STREAM_SOURCE` [kafka] (`file` reads JSON lines from `INPUT_DIR`, for development),
 `AVAILABLE_NOW` [0] (`1` processes what exists, then stops).
 
@@ -49,8 +50,8 @@ docker compose -f infra/compose.base.yml -f infra/compose.stream.yml logs -f str
 docker exec redis redis-cli HGETALL rt:meta:stream
 ```
 
-The log prints one line per micro-batch and query, e.g.
-`events batch=3 rows=49933 ...` and `trending batch=3 updated_rows=185294 published_window_end=...`.
+The log prints one line per micro-batch, e.g. `events batch=3 rows=49933 ...`.
+Trending progress is recorded in `rt:meta:stream` by the same query.
 
 Without Kafka (Linux, macOS or WSL; Java 17+):
 
@@ -60,12 +61,22 @@ PYTHONPATH=. STREAM_SOURCE=file INPUT_DIR=data/stream_in CHECKPOINT_LOCATION=che
   AVAILABLE_NOW=1 spark-submit streaming/main.py
 ```
 
-Tests: `python -m pytest streaming/tests -q` (the end-to-end test needs pyspark,
-Java and `redis-server`; it is skipped otherwise).
+Tests: `python -m pytest streaming/tests -q` (the file-source end-to-end test
+needs PySpark, Java and `redis-server`; it is skipped otherwise).
 
-Replaying from the beginning again needs fresh checkpoints, because events
-older than the watermark are dropped:
-`docker volume rm recsys_stream-checkpoints`.
+The Kafka integration test also needs a running broker, `KAFKA_TEST_BOOTSTRAP`,
+`REDIS_SERVER_BIN`, and an absolute `SPARK_KAFKA_IVY` cache path. It creates and
+removes a temporary topic. Spark 3.5.1 needs the
+`org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.1` connector.
+
+Replaying from the beginning needs both fresh checkpoints and a clean speed
+layer in Redis. Use `python -m streaming.reset_speed` to preview Pair 2 keys,
+then `python -m streaming.reset_speed --execute --confirm REBUILD_SPEED_ONLY`
+while the streaming job is stopped. Batch keys are left intact. Remove the
+checkpoint volume separately before restarting the job. Kafka must still hold
+the events being replayed. This reset is required when upgrading from the old
+two-query trending implementation because its Redis window totals used a
+different update rule.
 
 ## Redis contract
 
@@ -95,23 +106,44 @@ factor, so the ranking does not depend on the reading time and the API needs no
 decay (it min-max normalises before merging).
 
 **`trend:*`.** The current hour is the sliding window that ends at the first
-5-minute boundary after the newest event time. When that window moves on,
-every category seen in it is republished.
+5-minute boundary after the newest event time. Every deduplicated event enters
+up to 12 overlapping windows. Per-window Redis ZSETs accumulate increments
+from each completed micro-batch; internal windows are tracked in
+`rt:trend:active_windows` and **evicted in event time** once older than the
+watermark horizon (with a 24 h wall-clock TTL as a safety net). The public
+trend keys retain only top 100. Late events within the watermark that touch the
+currently published window trigger a republish; categories that drop out on
+window rollover are `UNLINK`ed so the API falls back cleanly to `pop:cat:*`.
 
-Internal keys (Pair 2 only, `rt:` prefix): `rt:sess:*`, `rt:cooc:*`,
+Internal keys (Pair 2 only, `rt:` prefix): `rt:sess:*` (TTL 2 h),
+`rt:cooc:cnt:{YYYYMMDD}` and `rt:cooc:pair:{YYYYMMDD}:{pid}` (daily event-time
+buckets over `COOC_HORIZON_DAYS=7`, TTL 8 days, capped at `COOC_MAX_RAW_PAIRS=500`,
+evicted in event time via `rt:cooc:active_days` and `rt:cooc:day_prods:{YYYYMMDD}`),
 `rt:trend:*`, `rt:prod:*` (HASH category_id, category_code, brand, price; TTL 30 days),
-`rt:rect:*`, `rt:meta:stream`, `rt:meta:last_batch:*`.
+`rt:rect:*`, `rt:meta:stream`, `rt:meta:kafka_offsets`, `rt:meta:last_batch:*`,
+`rt:meta:active_batch:*`, `rt:meta:batch_rows:*` (24 h), and
+`rt:meta:last_progress:*`. Every internal speed-layer key carries a finite TTL
+compatible with Redis `volatile-lru` (`0` non-TTL keys).
 
 ## Delivery guarantees
 
-- `user:*` and `trend:*` are written with absolute values (ZADD of a stable
-  member, or the full window total), so a replayed micro-batch changes nothing.
-- The co-occurrence counters (HINCRBY) and `rec:rt` (read, decay, rewrite) are not
-  idempotent. A micro-batch that was already
-  committed is skipped (`rt:meta:last_batch:{query_id}`); only a crash in the
-  middle of a batch can count some events twice.
-- The trending query has no de-duplication: Spark does not chain two stateful
-  operators in update mode. Exact duplicate events add a little weight.
+- `user:*` uses stable ZSET members (idempotent). Co-occurrence counters, `rec:rt`,
+  and incremented trending windows are not idempotent.
+- Spark runs with `spark.task.maxFailures=1` and `spark.speculation=false` so a
+  transient task failure cannot silently retry and double-count a partition.
+- Each micro-batch is guarded atomically (`WATCH`/`MULTI` in `streaming/recovery.py`)
+  by `rt:meta:last_batch:{query_id}` and `rt:meta:active_batch:{query_id}`. On a
+  mid-batch crash, restart stops (fail-stop), sets `events_recovery_blocked=1`
+  (Prometheus gauge `stream_recovery_blocked`), and Docker bounds retries with
+  `restart: on-failure:3`. Clear Pair 2 keys with `streaming.reset_speed`, remove
+  the checkpoint volume, and replay retained Kafka events.
+- Verified with a real Spark subprocess crash test (`streaming/tests/test_real_crash.py`).
+
+Memory measurement: `python -m streaming.measure_cooc_memory --file
+data/sample/oct_sample.csv --redis-port 6399 --flush --limit 50000 --step 10000`
+measured 9.57 MB total Redis memory at 50,000 events (`docs/cooc-memory-bounded.json`):
+raw pair hashes 1.77 MB, daily item counts 0.51 MB, published similarities 2.30 MB,
+`max_raw_pairs_in_hash = 301` (cap 500), and **`keys_without_ttl = 0`**.
 
 ## Monitoring (week 7)
 
@@ -120,10 +152,13 @@ port 9108, for Prometheus:
 
 | Metric | Source |
 |---|---|
-| `stream_events_total`, `stream_batch_rows{query}`, `stream_batch_duration_seconds{query}`, `stream_batch_id{query}`, `stream_last_batch_timestamp_seconds{query}` | `rt:meta:stream` (written after each micro-batch) |
+| `stream_events_total`, `stream_input_events_total`, `stream_filtered_events_total`, `stream_invalid_events_total`, `stream_duplicate_events_total`, `stream_late_events_total` (**Counters**) | `rt:meta:stream` (written after each micro-batch and by `ProgressListener`) |
+| `stream_recovery_blocked` | `1` when fail-stop `active_batch` guard blocked restart, `0` otherwise |
+| `stream_batch_rows{query}`, `stream_batch_duration_seconds{query}`, `stream_batch_id{query}`, `stream_last_batch_timestamp_seconds{query}` | `rt:meta:stream` |
+| `stream_kafka_to_redis_p95_seconds` | Approximate batch p95 from Kafka record timestamp to completion of Redis sink writes; absent in file-source mode |
 | `stream_event_time_seconds` (stream clock), `stream_trending_window_end_seconds` | `rt:meta:stream` |
-| `kafka_topic_end_offset{topic,partition}` | Kafka: messages written to the topic (the input rate) |
-| `redis_used_memory_bytes`, `redis_keys`, `redis_keys_by_prefix{prefix}`, `redis_ops_per_second` | Redis `INFO`, `DBSIZE`, `SCAN` every minute |
+| `kafka_topic_end_offset{topic,partition}`, `stream_kafka_committed_offset{topic,partition}`, `stream_kafka_consumer_lag{topic,partition}` | Exact per-partition lag = `max(0, high_watermark − committed_offset)` from Kafka + Spark `endOffset` (`rt:meta:kafka_offsets`) |
+| `redis_used_memory_bytes`, `redis_keys`, `redis_keys_by_prefix{prefix}`, `redis_ops_per_second` | Redis `INFO`, `DBSIZE`, throttled `SCAN` (`count=500`, 5 ms pause, every 120 s) |
 
 Grafana (http://localhost:3000, admin / admin) opens on the provisioned
 dashboard "Recommender: real-time pipeline and API" (`infra/monitoring/`).

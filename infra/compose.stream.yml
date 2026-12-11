@@ -98,11 +98,15 @@ services:
       TRIGGER_SECONDS: ${TRIGGER_SECONDS:-2}
       RT_SIMILARITY: ${RT_SIMILARITY:-cooc}       # rec:rt neighbours: cooc | item | hybrid (week 8)
       RT_HALF_LIFE_SECONDS: ${RT_HALF_LIFE_SECONDS:-300}   # rec:rt half-life (week 8: 5 min)
+      COOC_HORIZON_DAYS: ${COOC_HORIZON_DAYS:-7}           # sliding event-time horizon for rt:cooc:*
+      COOC_MAX_RAW_PAIRS: ${COOC_MAX_RAW_PAIRS:-500}       # cap per-product hash size (volatile-lru safe)
+      STREAM_DRIVER_MEMORY: ${STREAM_DRIVER_MEMORY:-2g}
     ports:
       - "4040:4040"
     volumes:
       - stream-checkpoints:/checkpoints
-    restart: unless-stopped
+    # Bounded restarts: fail-stop partial-batch guard must not spin in an infinite crash loop.
+    restart: on-failure:3
 
   # Recommendation API. API_MODE=redis (default, week 5) reads real data
   # from Redis; API_MODE=mock (week 2) returns fake data.
