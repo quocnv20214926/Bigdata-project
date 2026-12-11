@@ -88,6 +88,13 @@ stat("Since last micro-batch", 'time() - stream_last_batch_timestamp_seconds{que
      description="Wall-clock seconds since the events query finished a micro-batch (it runs every 2 s while data arrives)")
 stat("Events processed", "stream_events_total", 20, 4, decimals=0)
 advance(4)
+stat("Recovery blocked (fail-stop)", "stream_recovery_blocked", 0, 6, decimals=0,
+     thresholds=[{"color": "green", "value": None}, {"color": "red", "value": 1}],
+     description="1 = partial micro-batch detected on restart; operator must run streaming.reset_speed and reset checkpoint")
+stat("Kafka consumer lag (exact)", "sum(stream_kafka_consumer_lag)", 6, 6, decimals=0,
+     thresholds=[{"color": "green", "value": None}, {"color": "orange", "value": 10000}, {"color": "red", "value": 100000}],
+     description="Sum of (high_watermark - committed_offset) across all partitions")
+advance(4)
 
 # ---- API ---------------------------------------------------------------------------
 row("Recommendation API")
@@ -113,16 +120,25 @@ row("Speed layer (Kafka → Spark Structured Streaming → Redis)")
 timeseries("Input vs processed events/s", [
     ("sum(rate(kafka_topic_end_offset[1m]))", "written to Kafka"),
     ("rate(stream_events_total[1m])", "processed by the events query"),
-], 0, 8, unit="short", description="Processed stays a little below input: exact duplicates are dropped")
-timeseries("Backlog (approximate)", [("sum(kafka_topic_end_offset) - stream_events_total", "messages not processed yet")],
-           8, 8, unit="short",
-           description="Messages in the topic minus processed events; includes dropped duplicates and late events, "
-                       "so it does not reach exactly zero")
+], 0, 8, unit="short", description="Processed excludes invalid, duplicate and late events")
+timeseries("Consumer lag by partition (exact)", [
+    ("stream_kafka_consumer_lag", "partition {{partition}}"),
+    ("sum(stream_kafka_consumer_lag)", "total lag"),
+], 8, 8, unit="short",
+   description="Exact unread messages per partition from Kafka high watermark minus Spark committed endOffset")
 timeseries("Micro-batch duration", [("stream_batch_duration_seconds", "{{query}}")], 16, 8, unit="s")
 advance(8)
 timeseries("Rows per micro-batch", [("stream_batch_rows", "{{query}}")], 0, 12, unit="short")
 timeseries("Event-time progress", [("deriv(stream_event_time_seconds[2m])", "event-time seconds per second")],
            12, 12, unit="short", description="Replay speed actually achieved (60 = one hour of data per minute)")
+advance(8)
+timeseries("Rows filtered per second", [
+    ("rate(stream_invalid_events_total[1m])", "invalid"),
+    ("rate(stream_duplicate_events_total[1m])", "duplicate"),
+    ("rate(stream_late_events_total[1m])", "late"),
+], 0, 12, unit="short", description="Spark observation and watermark metrics")
+timeseries("Kafka to Redis p95", [("stream_kafka_to_redis_p95_seconds", "p95")], 12, 12, unit="s",
+           description="Kafka record timestamp to completed Redis writes; batch approximation")
 advance(8)
 
 # ---- Redis ----------------------------------------------------------------------------

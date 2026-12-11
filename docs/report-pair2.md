@@ -16,36 +16,39 @@ keeps the gaps between events: `--speed 60` plays one hour of data per minute,
 `--speed 0` as fast as possible. Pair 2 reads the raw CSV directly, so it never
 waits for Pair 1's ETL (decoupling rule 1).
 
-### 1.2 Streaming job
+### 1.2 Streaming job (1 unified query, 3-phase `foreachBatch`)
 
-`streaming/main.py` runs two Spark Structured Streaming queries on one parsed
-source:
+`streaming/main.py` runs **one** deduplicated Spark Structured Streaming query (`events`) on Kafka so that recommendations and trending share the exact same event-time watermark (`10 minutes`) and exact-duplicate filter (`dropDuplicatesWithinWatermark` on `(user_id, product_id, event_type, event_time, user_session)`). State (Kafka offsets, dedup state) is checkpointed in **RocksDB** (`RocksDBStateStoreProvider`) to avoid JVM heap pressure.
 
-| Query | Processing | Output (Redis) |
+To eliminate cross-partition race conditions and write amplification on hot products, each micro-batch (trigger `2 s`, `≤ 50,000` offsets) executes a **partition-aligned 3-phase `foreachBatch` DAG** after a single-pass stats aggregation:
+
+| Phase | Partition key | Processing & Output (Redis) |
 |---|---|---|
-| `events` | JSON → typed columns, invalid rows dropped, watermark 10 min, exact duplicates dropped (`dropDuplicatesWithinWatermark`), `foreachBatch` every 2 s (≤ 50,000 events) | `user:recent`, `user:bought`, `rt:prod`, `sim:cooc`, `rec:rt` |
-| `trending` | 1 h windows sliding every 5 min on event time, sum of event weights per (category, product), output mode `update` | `trend:cat`, `trend:global` |
+| **Phase 1** | `user_id` (sorted by `epoch`) | Write idempotent `user:recent`, `user:bought` (`sinks/user_state.py`); update `rt:sess:*` and extract local `(cnt, pair)` co-occurrence deltas (`sinks/cooc.py`) without writing shared product hashes |
+| **Phase 2A** | `(day, product_id)` | Reduce all item count increments in Spark and apply `rt:cooc:cnt:{YYYYMMDD}` once so denominators are 100 % consistent across all neighbours; evict expired daily buckets in event time |
+| **Phase 2B** | `product_id` | Reduce pair deltas, repartition by `product_id`, update `rt:cooc:pair:{YYYYMMDD}:{pid}` and refresh each `sim:cooc:{pid}` **exactly once per micro-batch**; write latest-epoch product metadata `rt:prod:{pid}` once per product |
+| **Phase 3** | `user_id` (reuses Phase 1 shuffle) | After the Spark stage barrier, propagate `rec:rt:{user_id}` (`sinks/realtime.py`) reading 100 % fresh `sim:cooc` from Phase 2B |
+| **Trending** | 1 h window / 5 min slide | Single-pass `mapPartitions` writes increments (`ZINCRBY`) to internal windows, publishes `trend:cat:*` and `trend:global` (republishing the active window on late events within watermark, and `UNLINK`ing dropped categories), and **evicts expired internal windows in event time** (`rt:trend:active_windows`) |
 
-Each micro-batch is repartitioned by `user_id` and sorted by time, so a user's
-events are applied in order by one task, with Redis pipelines. State (Kafka
-offsets, dedup state) is checkpointed in RocksDB; a restart continues where it
-stopped (week 3: the processed total did not change on restart and grew by
-exactly the number of new events). Non-idempotent writes (co-occurrence counters,
-`rec:rt`) are protected by a batch-id guard in Redis.
+**Delivery guarantees & failure recovery (fail-stop).** While `user:recent` and `user:bought` are idempotent (`ZADD` with stable members / `GT`), co-occurrence increments, `rec:rt`, and windowed trending increments are not. To prevent silent double-counting:
+- Spark is configured with `spark.task.maxFailures=1` and `spark.speculation=false`, preventing executor task retries from re-applying partial increments silently.
+- Before writing sinks, `streaming/recovery.py` atomically checks `rt:meta:last_batch:{query_id}` and sets `rt:meta:active_batch:{query_id}` via Redis `WATCH`/`MULTI`. If the process crashes mid-batch, restart stops immediately (fail-stop), sets `events_recovery_blocked=1` (exposed as Prometheus gauge `stream_recovery_blocked`), and Docker uses `restart: on-failure:3` to avoid an infinite crash loop.
+- An operator runs `python -m streaming.reset_speed --execute --confirm REBUILD_SPEED_ONLY` (preserving all Pair 1 batch keys), clears the Spark checkpoint, and replays from Kafka. Verified by a real-process crash/recovery test (`streaming/tests/test_real_crash.py`).
 
-### 1.3 Session co-occurrence (`sim:cooc`)
+### 1.3 Session co-occurrence (`sim:cooc`) and bounded Redis memory
 
-For each session, the last 10 distinct products are kept. When a product *i*
-enters the window, `cnt(i)` and `cooc(i, j)` for every *j* already there are
-incremented; `sim(i, j) = cooc(i, j) / sqrt(cnt(i) · cnt(j))`, top 50 per product.
-It captures new products immediately and needs no batch layer (decoupling rule 2).
+For each session, the last 10 distinct products are kept (`rt:sess:{session}`, TTL 2 h). When a product *i* enters the window, `cnt(i)` and `cooc(i, j)` for every *j* already there are incremented; `sim(i, j) = cooc(i, j) / sqrt(cnt(i) · cnt(j))`, top 50 per product. It captures new products immediately and needs no batch layer (decoupling rule 2).
+
+To remain compatible with Redis `maxmemory 2gb` + `volatile-lru` and avoid blocking single-threaded Redis with unbounded `HGETALL`:
+- Raw counts and pairs are stored in **event-time daily buckets** (`rt:cooc:cnt:{YYYYMMDD}`, `rt:cooc:pair:{YYYYMMDD}:{pid}`) over a sliding `COOC_HORIZON_DAYS=7` horizon, all carrying a finite TTL (`8 days`) and actively evicted in event time when the stream clock advances. Numerator and denominator always cover the exact same horizon, with **0 non-TTL speed keys**.
+- Each per-day pair hash is capped at `COOC_MAX_RAW_PAIRS=500` (pruning tail counts once a hash exceeds 2× the cap), keeping `HGETALL` bounded and protecting `/recommend` serving latency.
 
 ### 1.4 Real-time scores (`rec:rt`)
 
 For an event of type *e* (weight view 1, cart 3, purchase 5) on product *i*:
 `rt[j] += w_e · sim(i, j) · exp(−λ · Δt)` for the top 20 neighbours *j* of *i*,
 λ = ln 2 / half-life. Scores are stored already decayed to the user's newest
-event, so the ranking never depends on when it is read and the API does no
+event (`rt:rect:{user_id}`), so the ranking never depends on when it is read and the API does no
 decay. Since week 8 the neighbours can come from `sim:cooc`, `sim:item` or both
 (`RT_SIMILARITY`), and the half-life is 5 minutes.
 
@@ -55,7 +58,8 @@ decay. Since week 8 the neighbours can come from `sim:cooc`, `sim:item` or both
 |---|---|---|
 | Event to updated recommendations | 2.5–2.9 s (trigger 2 s) | week 6 |
 | Users with `rec:rt` after the October sample | 35,712 of 38,440 active users (92.9 %) | week 5 |
-| Redis memory, all Pair 2 keys of the sample (200,000 events) | 131 MB | week 6 |
+| Bounded `rt:cooc` state on 50,000 October events (`COOC_HORIZON_DAYS=7`, cap 500) | 9.57 MB total Redis RAM, max 301 pairs/hash, **0 keys without TTL** | `docs/cooc-memory-bounded.json` |
+| End-to-end Docker Compose stack (`Kafka 4.3.1 → Spark 3.5.1 → Redis 8.10.2 → FastAPI → Prometheus/Grafana`) | 25,000 events replayed → 24,994 applied, 6 exact duplicates dropped, exact lag = 0 on all 6 partitions, 14 active trend windows after 3 h event-time replay, `/recommend` 15–16 ms, offline-baked streaming image | `docs/realtime-reliability-test.md` |
 | Next item, HR@10 of `/recommend` (speed layer + fallback) | 0.196, against 0.040 for global trending and 0.160 for trending in the user's category | week 7 |
 | Products the user has never touched, NDCG@10 (Pair 1's replay of 11-16) | speed only 0.1351, ALS 0.0454, Popularity 0.0396 | week 8 |
 
@@ -82,7 +86,7 @@ spec) or `RedisRepository` (week 5).
 3. remove purchased products (`user:bought`);
 4. fill short lists from `trend:cat` of the last viewed category, then
    `trend:global`, then `pop:global` (decoupling rule 3, graceful degradation);
-5. add category, brand and price from `rt:prod`.
+5. add category, brand and price from `rt:prod:{product_id}` (falling back to optional `batch:prod:{product_id}` when running batch-only).
 
 Every item carries its source (`batch`, `realtime`, `both`, `trending`,
 `popular`). A Redis failure returns a clear 503.
@@ -116,9 +120,7 @@ processed), not with today's date: a 2026 timestamp in a 2019 replay would move 
 watermark years ahead and decay every real-time score to zero.
 
 Monitoring: Prometheus scrapes the API (requests, latency histogram, recommendation
-sources) and a speed-layer exporter (stream progress, Kafka end offsets, Redis
-memory and keys); Grafana shows one provisioned dashboard. Kafka UI and the Spark
-UI cover topics and query progress.
+sources) and a speed-layer exporter (`streaming/monitoring/exporter.py`) exposing proper Prometheus `Counter` totals, exact per-partition Kafka consumer lag (`stream_kafka_consumer_lag = high_watermark − committed_offset` parsed from Spark progress `endOffset`), fail-stop recovery status (`stream_recovery_blocked`), batch p95 Kafka-to-Redis latency, and throttled Redis memory/key metrics. Grafana shows one provisioned 27-panel dashboard (`infra/monitoring/make_dashboard.py`). Kafka UI and the Spark UI cover topics and query progress. The streaming Docker image pre-bakes all Spark–Kafka connector JARs at build time (`streaming/Dockerfile`) so containers start fully offline with explicit `--driver-memory 2g`.
 
 ## 4. Lambda vs Kappa
 

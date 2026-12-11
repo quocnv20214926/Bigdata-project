@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from common.schemas import RAW_COLUMNS, Event
 from ingestion.inspect_raw import inspect
 from ingestion.replayer import Pacer, read_events, replay
@@ -90,6 +92,26 @@ def test_replay_limit(tmp_path):
     sent = []
     n = replay(read_events([str(f)]), sent.append, Pacer(0), limit=2, progress_every=0)
     assert n == 2 and len(sent) == 2
+
+
+def test_replayer_exits_nonzero_on_delivery_error(tmp_path, monkeypatch):
+    from ingestion import replayer
+
+    class FailingProducer:
+        def produce(self, topic, key, value, on_delivery):
+            on_delivery(RuntimeError("broker rejected message"), None)
+
+        def poll(self, timeout):
+            pass
+
+        def flush(self, timeout):
+            return 0
+
+    monkeypatch.setattr(replayer, "make_producer", lambda bootstrap: FailingProducer())
+    f = write_csv(tmp_path / "s.csv", ROWS[:1])
+    with pytest.raises(SystemExit) as exc:
+        replayer.main(["--file", str(f), "--speed", "0", "--progress-every", "0"])
+    assert exc.value.code == 1
 
 
 def test_inspect_report(tmp_path):

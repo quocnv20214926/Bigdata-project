@@ -1,4 +1,4 @@
-"""End-to-end test of both streaming queries (STREAM_SOURCE=file, AVAILABLE_NOW=1)
+"""End-to-end test of the deduplicated streaming query (STREAM_SOURCE=file, AVAILABLE_NOW=1)
 against a throw-away redis-server.
 
 Needs pyspark + Java 17+ and the redis-server binary; skipped otherwise
@@ -31,17 +31,19 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-PORT = _free_port()
+PORT = int(os.getenv("TEST_REDIS_PORT") or _free_port())
+EXTERNAL_REDIS = bool(os.getenv("TEST_REDIS_PORT"))
 os.environ["REDIS_PORT"] = str(PORT)
 
 pytest.importorskip("pyspark")
-if not shutil.which("redis-server"):
-    pytest.skip("redis-server not installed", allow_module_level=True)
+if not EXTERNAL_REDIS and not shutil.which("redis-server"):
+    pytest.skip("redis-server not installed (or set TEST_REDIS_PORT)", allow_module_level=True)
 
 import redis  # noqa: E402
 from pyspark.sql import SparkSession  # noqa: E402
 
 from common import redis_keys as rk  # noqa: E402
+from streaming.sinks import cooc  # noqa: E402
 
 
 def ev(t: str, etype: str, pid: int, uid: int, session: str, cat: int = 10) -> str:
@@ -52,18 +54,22 @@ def ev(t: str, etype: str, pid: int, uid: int, session: str, cat: int = 10) -> s
 
 @pytest.fixture(scope="module")
 def r():
-    proc = subprocess.Popen(["redis-server", "--port", str(PORT), "--save", "", "--appendonly", "no"],
-                            stdout=subprocess.DEVNULL)
-    client = redis.Redis(port=PORT, decode_responses=True)
+    proc = None
+    if not EXTERNAL_REDIS:
+        proc = subprocess.Popen(["redis-server", "--port", str(PORT), "--save", "", "--appendonly", "no"],
+                                stdout=subprocess.DEVNULL)
+    client = redis.Redis(host=os.getenv("REDIS_HOST", "127.0.0.1"), port=PORT, decode_responses=True)
     for _ in range(50):
         try:
             client.ping()
             break
         except (redis.ConnectionError, redis.TimeoutError):
             time.sleep(0.1)
+    client.flushdb()
     yield client
-    proc.terminate()
-    proc.wait()
+    if proc is not None:
+        proc.terminate()
+        proc.wait()
 
 
 @pytest.fixture(scope="module")
@@ -76,14 +82,17 @@ def spark(r):  # Redis first, so that Spark cannot take its port
     s.stop()
 
 
-def run(spark, inp: Path, ckpt: Path):
+def run(spark, inp: Path, ckpt: Path, small_batch_rows: int = 0):
     from streaming.main import Config, build_queries
 
     cfg = Config(source="file", input_dir=str(inp), checkpoint=str(ckpt), available_now=True,
-                 shuffle_partitions=2, trigger_seconds=1)
+                 shuffle_partitions=2, small_batch_rows=small_batch_rows, trigger_seconds=1)
+    progress = []
     for q in build_queries(spark, cfg):
         q.awaitTermination(180)
         assert q.exception() is None, q.exception()
+        progress.extend(q.recentProgress)
+    return progress
 
 
 def test_parse_rejects_bad_rows_without_failing(spark):
@@ -118,7 +127,9 @@ def test_pipeline_end_to_end(spark, r, tmp_path):
         "garbage line",
     ]
     (inp / "part-0.json").write_text("\n".join(lines) + "\n")
-    run(spark, inp, ckpt)
+    progress = run(spark, inp, ckpt)
+    assert any(p.get("observedMetrics", {}).get("valid_events", {}).get("rows") == 8
+               for p in progress), progress
 
     # week 3: user state (ZSETs, contract 1.1.0)
     recent = [rk.decode_recent(m) for m in r.zrevrange(rk.user_recent(1), 0, -1)]
@@ -134,9 +145,9 @@ def test_pipeline_end_to_end(spark, r, tmp_path):
     assert not r.exists(rk.sim_cooc(200))                         # alone in its session
 
     # week 4: trending in the newest 1 h window (weights: view 1, cart 3, purchase 5).
-    # The duplicate view is counted here (no dedup before the window).
+    # Trending uses the same deduplicated rows as recommendations.
     t10 = dict(r.zrevrange(rk.trend_cat(10), 0, -1, withscores=True))
-    assert t10 == {"101": 1 + 1 + 5 + 3, "100": 2.0, "102": 1.0}
+    assert t10 == {"101": 1 + 5 + 3, "100": 2.0, "102": 1.0}
     assert r.zrevrange(rk.TREND_GLOBAL, 0, 0) == ["101"]
     assert r.zrange(rk.trend_cat(20), 0, -1) == ["200"]
     assert 0 < r.ttl(rk.trend_cat(10)) <= rk.TTL["trend"]
@@ -148,10 +159,12 @@ def test_pipeline_end_to_end(spark, r, tmp_path):
     assert r.get("rt:rect:1") == str(1569924180)                 # 10:03, newest event of user 1
     assert r.exists(rk.rec_rt(2)) and not r.exists(rk.rec_rt(3))  # 200 has no neighbours
 
-    # Restart with the same checkpoints and one new file: only the new event is processed.
+    # Restart with the same checkpoints and one new file (exercises small-batch fast path too).
     (inp / "part-1.json").write_text(ev("2019-10-01T10:07:00Z", "view", 103, 1, "a") + "\n")
-    run(spark, inp, ckpt)
+    run(spark, inp, ckpt, small_batch_rows=2000)
     assert int(r.hget("rt:meta:stream", "events_total_rows")) == 8
-    assert r.zscore(rk.trend_cat(10), "101") == 10.0              # unchanged, not double counted
+    assert r.zscore(rk.trend_cat(10), "101") == 9.0               # unchanged, not double counted
     assert rk.decode_recent(r.zrevrange(rk.user_recent(1), 0, 0)[0])[0] == 103
-    assert r.hget("rt:cooc:101", "100") == "2"                    # not recounted on restart
+    assert r.hget(cooc.pair_key(101, "20191001"), "100") == "2"    # not recounted on restart
+    assert 0 < r.ttl(cooc.pair_key(101, "20191001")) <= cooc.COOC_BUCKET_TTL
+    assert r.hget("rt:meta:stream", "events_recovery_blocked") == "0"

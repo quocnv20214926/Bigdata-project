@@ -1,10 +1,9 @@
-"""Streamlit demo of the recommender (Pair 2).
+"""Streamlit demo of the Lambda Architecture E-Commerce Recommender.
 
 Pages:
-  1. Recommendations     a user's recent activity and recommendations; simulate an
-                         event and watch the recommendations change (week 6)
-  2. Trending & similar  trending products by category, similar products (week 6)
-  3. Evaluation          offline results and load test (week 8)
+  1. Recommendations     interactive product cards with 1-click view/cart/purchase & live updates
+  2. Trending & Similar  1-hour category trending and item similarity (sim:cooc / sim:item / hybrid)
+  3. Evaluation          offline benchmarks (Speed, Ablation, Batch ALS) and Locust load test
 
 Run locally:  streamlit run ui/app.py   (from the repository root, PYTHONPATH=.)
 In Docker:    http://localhost:8501
@@ -20,12 +19,19 @@ if str(ROOT) not in sys.path:                     # `streamlit run ui/app.py` fr
     sys.path.insert(0, str(ROOT))
 
 import streamlit as st  # noqa: E402
+from ui import theme  # noqa: E402
 
-st.set_page_config(page_title="E-commerce Recommender", layout="wide")
+st.set_page_config(
+    page_title="LambdaRec · Real-Time E-Commerce Recommender",
+    page_icon="◆",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+theme.inject_css()
 
 pages = [
     st.Page("views/recommend.py", title="Recommendations", default=True),
-    st.Page("views/explore.py", title="Trending & similar"),
-    st.Page("views/evaluation.py", title="Evaluation"),
+    st.Page("views/explore.py", title="Trending & Similar"),
+    st.Page("views/evaluation.py", title="Evaluation & Benchmarks"),
 ]
 st.navigation(pages).run()

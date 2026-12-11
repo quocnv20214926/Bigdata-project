@@ -98,7 +98,7 @@ def make_producer(bootstrap: str):
         "linger.ms": 20,
         "batch.num.messages": 10_000,
         "compression.type": "lz4",
-        "acks": "1",
+        "acks": "all",
         "queue.buffering.max.messages": 500_000,
     })
 
@@ -198,11 +198,13 @@ def main(argv: list[str] | None = None) -> None:
     if producer is not None:
         remaining = producer.flush(30)
         if remaining:
-            print(f"WARNING: {remaining} messages not delivered", file=sys.stderr)
+            print(f"ERROR: {remaining} messages not delivered", file=sys.stderr)
         if errors["n"]:
-            print(f"WARNING: {errors['n']} delivery errors", file=sys.stderr)
+            print(f"ERROR: {errors['n']} delivery errors", file=sys.stderr)
     print(f"done: sent={sent:,} skipped_rows={stats.get('skipped', 0):,} "
           f"in {time.monotonic() - t:.1f}s", file=sys.stderr)
+    if producer is not None and (remaining or errors["n"]):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

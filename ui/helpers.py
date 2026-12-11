@@ -130,6 +130,81 @@ def sample_users(n: int = 8) -> list[int]:
     return users
 
 
+def sample_users_with_context(n: int = 10) -> list[tuple[int, str]]:
+    """Return (user_id, English label) for active users, prioritizing Hybrid (Batch + RT) users."""
+    users = sample_users(n * 2)
+    if not users:
+        return []
+    r = get_redis()
+    out: list[tuple[int, int, str]] = []
+    try:
+        pipe = r.pipeline(transaction=False)
+        for u in users:
+            pipe.zrevrange(rk.user_recent(u), 0, 0)
+            pipe.exists(rk.rec_batch(u))
+        res = pipe.execute()
+        pids = []
+        has_batch = []
+        for idx in range(len(users)):
+            entry = res[2 * idx]
+            pids.append(rk.decode_recent(entry[0])[0] if entry else None)
+            has_batch.append(bool(res[2 * idx + 1]))
+        attrs = product_attrs([p for p in pids if p is not None])
+        for u, p, hb in zip(users, pids, has_batch):
+            a = attrs.get(p, {}) if p is not None else {}
+            code = a.get("category_code")
+            brand = a.get("brand")
+            tag = "Hybrid" if hb else "RT"
+            if code:
+                short_cat = code.split(".")[-1].replace("_", " ").title()
+                hint = f"{brand.title()} {short_cat}" if brand else short_cat
+                out.append((0 if hb else 1, u, f"User {u} · {hint} [{tag}]"))
+            elif brand:
+                out.append((0 if hb else 1, u, f"User {u} · {brand.title()} [{tag}]"))
+            else:
+                out.append((0 if hb else 1, u, f"User {u} [{tag}]"))
+        out.sort(key=lambda x: x[0])
+        return [(u, lbl) for _, u, lbl in out[:n]]
+    except redis.RedisError:
+        return [(u, f"User {u}") for u in users[:n]]
+
+
+def batch_last_run() -> Optional[str]:
+    """Return meta:batch:last_run ISO timestamp if Pair 1 batch layer has loaded Redis."""
+    try:
+        return get_redis().get(rk.META_BATCH_LAST_RUN)
+    except redis.RedisError:
+        return None
+
+
+def diverse_trending_samples(n: int = 4) -> list[dict]:
+    """Pick up to n trending products from distinct categories for 1-click interest-switch demo."""
+    data, _, err = api_get("/trending", k=50)
+    if err or not data or not data.get("items"):
+        return []
+    picked: list[dict] = []
+    seen_cats: set[str] = set()
+    for item in data["items"]:
+        code = item.get("category_code") or ""
+        cat_key = code.split(".")[-1] if code else str(item.get("category_id") or "")
+        if not cat_key or cat_key in seen_cats:
+            continue
+        seen_cats.add(cat_key)
+        picked.append(item)
+        if len(picked) >= n:
+            break
+    # Fill remaining slots if fewer distinct named categories exist.
+    if len(picked) < n:
+        used = {p["product_id"] for p in picked}
+        for item in data["items"]:
+            if item["product_id"] not in used:
+                picked.append(item)
+                used.add(item["product_id"])
+            if len(picked) >= n:
+                break
+    return picked
+
+
 # ---- simulated events ----------------------------------------------------------
 
 def demo_event_time(user_id: int) -> datetime:

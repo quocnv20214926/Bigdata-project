@@ -14,7 +14,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from common import redis_keys as rk
 from common.models import RecommendResponse
 from serving.app.main import app
-from serving.app.redis_repository import RedisRepository, product_key
+from serving.app.redis_repository import RedisRepository, batch_product_key, product_key
 
 
 def run(coro):
@@ -58,6 +58,8 @@ def test_realtime_only_and_batch_only(r):
     async def go():
         await r.zadd(rk.rec_rt(1), {"5": 1.0, "6": 0.5})
         await r.zadd(rk.rec_batch(2), {"8": 1.0, "9": 0.5})
+        await r.hset(batch_product_key(8), mapping={"category_id": 99, "category_code": "appliances.kitchen",
+                                                    "brand": "bosch", "price": 299.0})
         repo = RedisRepository(r)
         return await repo.recommend(1, 2), await repo.recommend(2, 2)
     rt_only, batch_only = run(go())
@@ -65,6 +67,7 @@ def test_realtime_only_and_batch_only(r):
     assert {i.source for i in rt_only.items} == {"realtime"} and ids(rt_only) == [5, 6]
     assert (batch_only.batch_available, batch_only.realtime_available) == (True, False)
     assert ids(batch_only) == [8, 9]
+    assert (batch_only.items[0].brand, batch_only.items[0].price) == ("bosch", 299.0)
 
 
 def test_new_user_falls_back_to_category_trending_then_global(r):

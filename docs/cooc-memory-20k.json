@@ -1,0 +1,43 @@
+{
+  "file": "data\\sample\\oct_sample.csv",
+  "limit": 20000,
+  "step": 5000,
+  "snapshots": [
+    {
+      "events": 5000,
+      "redis_used_bytes": 1930725,
+      "pair_keys": 1773,
+      "pair_bytes": 132659,
+      "count_bytes": 103227,
+      "similarity_keys": 1773,
+      "similarity_bytes": 180216
+    },
+    {
+      "events": 10000,
+      "redis_used_bytes": 2845076,
+      "pair_keys": 3458,
+      "pair_bytes": 309051,
+      "count_bytes": 192413,
+      "similarity_keys": 3458,
+      "similarity_bytes": 432555
+    },
+    {
+      "events": 15000,
+      "redis_used_bytes": 3692276,
+      "pair_keys": 4994,
+      "pair_bytes": 498490,
+      "count_bytes": 242322,
+      "similarity_keys": 4994,
+      "similarity_bytes": 714460
+    },
+    {
+      "events": 20000,
+      "redis_used_bytes": 4506969,
+      "pair_keys": 6295,
+      "pair_bytes": 672235,
+      "count_bytes": 285254,
+      "similarity_keys": 6295,
+      "similarity_bytes": 978322
+    }
+  ]
+}

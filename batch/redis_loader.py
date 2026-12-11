@@ -161,6 +161,45 @@ def write_zset(client, name: str, scores: dict[int, float], decimals: int = SCOR
     pipe.execute()
 
 
+PRODUCT_META_TTL = 30 * 24 * 3600
+
+
+def write_product_metadata(df: DataFrame, target: RedisTarget, writers: int = WRITERS,
+                           batch_keys: int = BATCH_KEYS, ttl: int = PRODUCT_META_TTL) -> int:
+    """Write batch:prod:{product_id} HASHes so the API has metadata even in batch-only mode.
+
+    Uses a finite TTL (default 30 days) so these optional metadata keys remain
+    evictable under Redis volatile-lru and never compete with the 1 GiB non-TTL
+    BATCH_BUDGET_BYTES reserved for rec:batch, sim:item, and pop.
+    df columns: (product_id, category_id, category_code, brand, price).
+    """
+    def write(rows):
+        client = target.client()
+        pipe = client.pipeline(transaction=False)
+        keys = pending = 0
+        for r in rows:
+            fields = {
+                k: r[k] for k in ("category_id", "category_code", "brand", "price")
+                if r[k] is not None
+            }
+            if fields:
+                kname = f"batch:prod:{int(r['product_id'])}"
+                pipe.hset(kname, mapping=fields)
+                if ttl > 0:
+                    pipe.expire(kname, ttl)
+                keys += 1
+                pending += 1
+                if pending >= batch_keys:
+                    pipe.execute()
+                    pending = 0
+        if pending:
+            pipe.execute()
+        client.close()
+        yield keys
+
+    return sum(df.repartition(writers).rdd.mapPartitions(write).collect())
+
+
 def delete_stale(client, family: Family, keep: set[int]) -> int:
     """UNLINK the family's keys whose id is not in `keep`; returns how many were deleted."""
     prefix, stale, deleted = family.prefix, [], 0

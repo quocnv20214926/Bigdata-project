@@ -21,14 +21,16 @@ DEDUP_COLUMNS = ["user_id", "product_id", "event_type", "event_time", "user_sess
 
 def parse_events(raw: DataFrame) -> DataFrame:
     """JSON value -> typed columns. Malformed input gives nulls, never an error."""
+    kafka_ts = F.col("timestamp") if "timestamp" in raw.columns else F.lit(None).cast("timestamp")
     parsed = raw.select(
-        F.from_json(F.col("value").cast("string"), spark_event_schema()).alias("e")
-    ).select("e.*")
+        F.from_json(F.col("value").cast("string"), spark_event_schema()).alias("e"),
+        kafka_ts.alias("kafka_ts"),
+    ).select("e.*", "kafka_ts")
     return (
         parsed
-        # Spark 4 runs in ANSI mode: a plain cast/to_timestamp of a malformed
-        # string raises an error and would stop the whole streaming query.
-        # try_cast returns null instead; valid_events() then drops the row.
+        # Use try_cast so a malformed timestamp string returns null (even under
+        # ANSI SQL mode) instead of crashing the streaming query; valid_events()
+        # then drops the row.
         .withColumn("event_ts", F.expr("try_cast(event_time AS TIMESTAMP)"))
         .withColumn("epoch", F.unix_timestamp("event_ts"))
     )

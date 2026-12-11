@@ -1,0 +1,69 @@
+{
+  "file": "data\\sample\\oct_sample.csv",
+  "limit": 50000,
+  "step": 10000,
+  "horizon_days": 7,
+  "max_raw_pairs": 500,
+  "snapshots": [
+    {
+      "events": 10000,
+      "redis_used_bytes": 3730176,
+      "pair_keys": 3458,
+      "pair_bytes": 385127,
+      "count_keys": 1,
+      "count_bytes": 192430,
+      "similarity_keys": 3458,
+      "similarity_bytes": 435023,
+      "max_raw_pairs_in_hash": 106,
+      "keys_without_ttl": 0
+    },
+    {
+      "events": 20000,
+      "redis_used_bytes": 5534232,
+      "pair_keys": 6295,
+      "pair_bytes": 810725,
+      "count_keys": 1,
+      "count_bytes": 285271,
+      "similarity_keys": 6295,
+      "similarity_bytes": 982942,
+      "max_raw_pairs_in_hash": 168,
+      "keys_without_ttl": 0
+    },
+    {
+      "events": 30000,
+      "redis_used_bytes": 7128856,
+      "pair_keys": 8411,
+      "pair_bytes": 1184104,
+      "count_keys": 1,
+      "count_bytes": 419713,
+      "similarity_keys": 8411,
+      "similarity_bytes": 1489553,
+      "max_raw_pairs_in_hash": 228,
+      "keys_without_ttl": 0
+    },
+    {
+      "events": 40000,
+      "redis_used_bytes": 8427128,
+      "pair_keys": 10305,
+      "pair_bytes": 1531687,
+      "count_keys": 1,
+      "count_bytes": 482079,
+      "similarity_keys": 10305,
+      "similarity_bytes": 1971461,
+      "max_raw_pairs_in_hash": 283,
+      "keys_without_ttl": 0
+    },
+    {
+      "events": 50000,
+      "redis_used_bytes": 10032288,
+      "pair_keys": 12055,
+      "pair_bytes": 1857241,
+      "count_keys": 1,
+      "count_bytes": 538335,
+      "similarity_keys": 12055,
+      "similarity_bytes": 2413651,
+      "max_raw_pairs_in_hash": 301,
+      "keys_without_ttl": 0
+    }
+  ]
+}

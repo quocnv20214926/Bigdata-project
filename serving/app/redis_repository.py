@@ -46,6 +46,11 @@ def product_key(product_id) -> str:
     return f"rt:prod:{product_id}"
 
 
+def batch_product_key(product_id) -> str:
+    """Optional batch-layer fallback metadata key when running batch-only."""
+    return f"batch:prod:{product_id}"
+
+
 def _scores(pairs) -> dict[int, float]:
     return {int(m): float(s) for m, s in pairs or []}
 
@@ -89,13 +94,25 @@ class RedisRepository:
         pipe = self.r.pipeline(transaction=False)
         for pid, _, _ in scored:
             pipe.hmget(product_key(pid), "category_id", "category_code", "brand", "price")
-        attrs = await pipe.execute()
-        return [
-            RecommendedItem(product_id=pid, score=round(score, 6), source=source,
-                            category_id=_int(a[0]), category_code=a[1] or None,
-                            brand=a[2] or None, price=_float(a[3]))
-            for (pid, score, source), a in zip(scored, attrs)
-        ]
+            pipe.hmget(batch_product_key(pid), "category_id", "category_code", "brand", "price")
+        raw = await pipe.execute()
+        items = []
+        for idx, (pid, score, source) in enumerate(scored):
+            rt_a = raw[2 * idx]
+            bt_a = raw[2 * idx + 1]
+            merged = [r_val if r_val not in (None, "") else b_val for r_val, b_val in zip(rt_a, bt_a)]
+            items.append(
+                RecommendedItem(
+                    product_id=pid,
+                    score=round(score, 6),
+                    source=source,
+                    category_id=_int(merged[0]),
+                    category_code=merged[1] or None,
+                    brand=merged[2] or None,
+                    price=_float(merged[3]),
+                )
+            )
+        return items
 
     # ---- endpoints -----------------------------------------------------------
 
@@ -124,7 +141,13 @@ class RedisRepository:
     async def _fallback(self, user_id: int, recent_raw, n: int, exclude: set[int], cap: float):
         """trend:cat of the last viewed category -> trend:global -> pop:global."""
         last = await self._last_product(user_id, recent_raw)
-        category = _int(await self.r.hget(product_key(last), "category_id")) if last is not None else None
+        category = None
+        if last is not None:
+            cpipe = self.r.pipeline(transaction=False)
+            cpipe.hget(product_key(last), "category_id")
+            cpipe.hget(batch_product_key(last), "category_id")
+            rt_cat, bt_cat = await cpipe.execute()
+            category = _int(rt_cat) if _int(rt_cat) is not None else _int(bt_cat)
         sources = []
         if category is not None:
             sources.append((rk.trend_cat(category), "trending"))
