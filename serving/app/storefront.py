@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -10,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
@@ -143,19 +144,27 @@ async def record_event(request: Request, user: dict, product_id: int, kind: str)
             "event_time": stamp.strftime("%Y-%m-%dT%H:%M:%SZ"), "published": published}
 
 
-@router.get("/shop")
-async def shop(request: Request):
-    return FileResponse(WEB_DIR / "index.html")
+@router.get("/shop", response_class=HTMLResponse)
+def shop():
+    # A cached script from an older build can render a different language.
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8-sig")
+    for asset in ("site.js", "site.css"):
+        version = hashlib.sha256((WEB_DIR / asset).read_bytes()).hexdigest()[:16]
+        url = f"/shop/{asset}"
+        html = html.replace(f'"{url}"', f'"{url}?v={version}"')
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 @router.get("/shop/site.css")
 async def css():
-    return FileResponse(WEB_DIR / "site.css", media_type="text/css")
+    return FileResponse(WEB_DIR / "site.css", media_type="text/css",
+                        headers={"Cache-Control": "no-cache"})
 
 
 @router.get("/shop/site.js")
 async def js():
-    return FileResponse(WEB_DIR / "site.js", media_type="text/javascript")
+    return FileResponse(WEB_DIR / "site.js", media_type="text/javascript",
+                        headers={"Cache-Control": "no-cache"})
 
 
 @router.post("/shop/api/login")
