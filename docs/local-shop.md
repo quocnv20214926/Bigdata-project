@@ -5,8 +5,10 @@ now for administrators: **http://localhost:8501**. Both share one SQLite databas
 in the Docker volume `recsys_web-data`, which stores accounts, carts, simulated
 orders and the interaction history.
 
-The storefront's own interface is in Vietnamese (the demo audience); this guide,
-like the rest of the repository, is in English.
+The storefront and dashboard use English. REES46 identifies each product by
+`product_id`. The shop builds labels such as **Samsung Smartphone #1004659**
+from the recorded brand, category and ID. The details show the original brand
+and category code. The CSV files omit commercial product names and model numbers.
 
 ## Start
 
@@ -37,18 +39,18 @@ Six demo accounts, all with the password `1`:
 
 Administrator: `admin` / `1`. Signing in on the shop page as admin redirects to the
 dashboard; port 8501 also has its own admin login form. New accounts are created
-with the **Create a new account** button (*Tạo tài khoản mới*): username of 3–32 characters, password of at least 6 characters. The demo
+with the **Create a new account** button. Choose a username of 3–32 characters and a password of at least 6 characters. The demo
 usernames are only aliases of existing numeric IDs, not names or passwords from
 the REES46 dataset.
 
 ## Demo script
 
-1. Choose **Fill in a demo account** (*Điền tài khoản demo*), then **Sign in** (*Đăng nhập*). Look at **For you** (*Dành cho bạn*) and
-   **Trending now** (*Đang được quan tâm*).
-2. Open **View details** (*Xem chi tiết*) to record a `view`, **Add to cart** (*Thêm vào giỏ*) to record a `cart`,
-   then **Simulated purchase** (*Mua mô phỏng*) in the details to record a `purchase`.
-3. Look at **Recent activity** (*Hoạt động gần đây*). After a few seconds press **Refresh
-   recommendations** (*Làm mới gợi ý*) to see them updated through Kafka → Spark Streaming → Redis.
+1. Choose **Fill in demo credentials**, then **Sign in**. Look at **For you**
+   and **Trending now** (or **Popular products** when trending data expires).
+2. Choose **View details** to record a `view`, **Add to cart** to record a `cart`,
+   then **Simulate purchase** in the details to record a `purchase`.
+3. Check **Recent activity**. After a few seconds press **Refresh recommendations**
+   to see updates from Kafka → Spark Streaming → Redis.
 4. Sign out and create a new account. A new account starts with trending
    recommendations and gets personal ones as it interacts. Cart and purchase are
    simulated: there is no real payment.

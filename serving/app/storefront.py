@@ -86,9 +86,12 @@ def publish_pending(event_id: int) -> bool:
 
 async def product_attributes(request: Request, product_id: int) -> dict:
     redis = request.app.state.repo.r
-    attrs = await redis.hgetall(f"rt:prod:{product_id}")
-    if not attrs:
-        attrs = await redis.hgetall(f"batch:prod:{product_id}")
+    # Match the feed's field-by-field fallback for incomplete product records.
+    pipe = redis.pipeline(transaction=False)
+    pipe.hgetall(f"rt:prod:{product_id}")
+    pipe.hgetall(f"batch:prod:{product_id}")
+    realtime, attrs = await pipe.execute()
+    attrs.update({key: value for key, value in realtime.items() if value not in (None, "")})
     if not attrs:
         raise HTTPException(status_code=404, detail="Product not in the local demo catalogue.")
     return attrs
@@ -241,11 +244,28 @@ async def interaction(request: Request, body: Interaction):
 async def activity(request: Request):
     user = current_user(request)
     with accounts.connect() as db:
-        events = db.execute("SELECT product_id,event_type,event_time,created_at,published FROM events "
+        events = db.execute("SELECT product_id,event_type,event_time,created_at,published,payload FROM events "
                             "WHERE account_id=? ORDER BY id DESC LIMIT 20", (user["id"],)).fetchall()
-        cart = db.execute("SELECT product_id FROM cart WHERE account_id=? ORDER BY added_at DESC",
-                          (user["id"],)).fetchall()
+        cart = db.execute("""
+            SELECT c.product_id, (
+                SELECT e.payload FROM events e
+                WHERE e.account_id=c.account_id AND e.product_id=c.product_id AND e.event_type='cart'
+                ORDER BY e.id DESC LIMIT 1
+            ) AS payload
+            FROM cart c WHERE c.account_id=? ORDER BY c.added_at DESC
+        """, (user["id"],)).fetchall()
         orders = db.execute("SELECT product_id,created_at FROM orders WHERE account_id=? ORDER BY id DESC LIMIT 10",
                             (user["id"],)).fetchall()
-    return {"events": [dict(x) for x in events], "cart": [x["product_id"] for x in cart],
+    # Older items may no longer be in the feed. Only expose product fields.
+    products = {}
+    for row in events + cart:
+        product_id = row["product_id"]
+        if product_id in products or not row["payload"]:
+            continue
+        payload = json.loads(row["payload"])
+        products[product_id] = {"product_id": product_id, "brand": payload.get("brand"),
+                                "category_code": payload.get("category_code")}
+    return {"products": list(products.values()),
+            "events": [{k: row[k] for k in row.keys() if k != "payload"} for row in events],
+            "cart": [x["product_id"] for x in cart],
             "orders": [dict(x) for x in orders]}

@@ -2,27 +2,30 @@ const byId = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
 })[c]);
-const categories = {
-  smartphone:'Điện thoại', headphone:'Tai nghe', notebook:'Máy tính xách tay',
-  player:'Đầu phát', videoregister:'Camera hành trình', air_heater:'Máy sưởi',
-  refrigerator:'Tủ lạnh', washer:'Máy giặt', tv:'Tivi', vacuum:'Máy hút bụi',
-  tablet:'Máy tính bảng', clocks:'Đồng hồ', mouse:'Chuột máy tính'
+const actions = {
+  view: 'Viewed',
+  cart: 'Added to cart',
+  remove_from_cart: 'Removed from cart',
+  purchase: 'Simulated purchase'
 };
-const actions = {view:'Đã xem', cart:'Đã thêm vào giỏ', remove_from_cart:'Đã bỏ khỏi giỏ', purchase:'Đã mua mô phỏng'};
 const catalog = new Map();
 let user, noticeTimer, refreshTimers = [], registering = false;
-const priceFormat = new Intl.NumberFormat('vi-VN', {style:'currency', currency:'USD'});
+const priceFormat = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'});
 
+function displayWords(value) {
+  return (value || '').trim().replaceAll('_', ' ').replace(/\b[a-z]/g, c => c.toUpperCase());
+}
+// REES46 has no model names. Keep the product ID visible even for identical labels.
 function title(item) {
   const leaf = item.category_code?.split('.').pop();
-  const group = categories[leaf] || leaf?.replaceAll('_', ' ') || 'Sản phẩm';
-  return [group, item.brand?.toUpperCase()].filter(Boolean).join(' ');
+  const category = leaf === 'tv' ? 'TV' : displayWords(leaf);
+  return [displayWords(item.brand), category].filter(Boolean).join(' ') || 'Product';
 }
 function price(item) {
-  return item.price == null || item.price === '' ? 'Chưa có giá' : priceFormat.format(item.price);
+  return item.price == null || item.price === '' ? 'Price unavailable' : priceFormat.format(item.price);
 }
 function productName(id) {
-  return catalog.has(id) ? title(catalog.get(id)) : 'Sản phẩm #' + id;
+  return title(catalog.get(id) || {}) + ' #' + id;
 }
 function notify(message) {
   const box = byId('notice');
@@ -37,12 +40,7 @@ async function api(path, method = 'GET', data) {
   const response = await fetch('/shop/api/' + path, {method, headers, body: JSON.stringify(data)});
   const result = await response.json();
   if (!response.ok) {
-    const messages = {
-      'Invalid username or password.':'Tên đăng nhập hoặc mật khẩu chưa đúng.',
-      'Username already exists.':'Tên đăng nhập đã được sử dụng.',
-      'Product not in the local demo catalogue.':'Không tìm thấy mã sản phẩm này trong cửa hàng.'
-    };
-    const error = new Error(messages[result.detail] || 'Yêu cầu chưa hoàn tất. Vui lòng thử lại.');
+    const error = new Error(typeof result.detail === 'string' ? result.detail : 'Please check your input and try again.');
     error.status = response.status;
     throw error;
   }
@@ -50,8 +48,8 @@ async function api(path, method = 'GET', data) {
 }
 function selectMode(create) {
   registering = create;
-  byId('auth-title').textContent = byId('submit').textContent = create ? 'Tạo tài khoản' : 'Đăng nhập';
-  byId('switch').textContent = create ? 'Đã có tài khoản? Đăng nhập' : 'Tạo tài khoản mới';
+  byId('auth-title').textContent = byId('submit').textContent = create ? 'Create account' : 'Sign in';
+  byId('switch').textContent = create ? 'Already have an account? Sign in' : 'Create a new account';
   byId('hint').hidden = !create;
   byId('username').pattern = create ? '[A-Za-z][A-Za-z0-9_]{2,31}' : '.+';
   byId('password').minLength = create ? 6 : 1;
@@ -91,39 +89,44 @@ function button(kind, id, label, primary = false) {
     (primary ? 'primary' : '') + '">' + esc(label) + '</button>';
 }
 function cards(items) {
-  if (!items.length) return '<p>Chưa có sản phẩm để hiển thị.</p>';
+  if (!items.length) return '<p>No products available yet.</p>';
   return items.map(item => {
     const id = Number(item.product_id);
     catalog.set(id, item);
     return '<article class="card" data-tone="' + esc(item.category_code?.split('.')[0]) +
-      '"><small>Mã ' + id + '</small><h3>' + esc(title(item)) +
+      '"><small>Product #' + id + '</small><h3>' + esc(title(item)) +
       '</h3><div class="price">' + esc(price(item)) + '</div><div class="actions">' +
-      button('view',id,'Xem chi tiết') + button('cart',id,'Thêm vào giỏ',true) + '</div></article>';
+      button('view',id,'View details') + button('cart',id,'Add to cart',true) + '</div></article>';
   }).join('');
 }
 async function feed() {
   const data = await api('feed');
   const rec = data.recommendations;
-  byId('reason').textContent = rec.realtime_available ? 'Gợi ý có xét đến các sản phẩm bạn vừa tương tác.' :
-    rec.batch_available ? 'Gợi ý dựa trên lịch sử mua sắm của bạn.' :
-    'Bắt đầu với các sản phẩm phổ biến. Hãy xem một món bạn thích để cá nhân hóa gợi ý.';
+  byId('reason').textContent = rec.realtime_available ? 'Based on your recent activity.' :
+    rec.batch_available ? 'Based on your shopping history.' :
+    'Explore popular products to personalize your recommendations.';
+  byId('discover-title').textContent = data.trending.items[0]?.source === 'trending'
+    ? 'Trending now' : 'Popular products';
   byId('suggestions').innerHTML = cards(rec.items);
   byId('trends').innerHTML = cards(data.trending.items);
 }
 async function activity() {
   const data = await api('activity');
+  for (const item of data.products || []) {
+    if (!catalog.has(item.product_id)) catalog.set(item.product_id, item);
+  }
   byId('count').textContent = data.cart.length;
   byId('cart-items').innerHTML = data.cart.map(id =>
     '<div class="row"><span>' + esc(productName(id)) + '</span>' +
-    '<div class="actions">' + button('remove_from_cart',id,'Bỏ khỏi giỏ') +
-    button('checkout',id,'Xem và mua') + '</div></div>'
-  ).join('') || '<p>Giỏ hàng đang trống.</p>';
+    '<div class="actions">' + button('remove_from_cart',id,'Remove') +
+    button('checkout',id,'Review item') + '</div></div>'
+  ).join('') || '<p>Your cart is empty.</p>';
   byId('events').innerHTML = data.events.map(event => {
-    const time = new Date(event.created_at * 1000).toLocaleString('vi-VN');
+    const time = new Date(event.created_at * 1000).toLocaleString('en-US');
     return '<div class="row"><div><strong>' + esc(actions[event.event_type]) + '</strong> · ' +
       esc(productName(event.product_id)) + '<small>' + esc(time) +
-      (event.published ? '' : ' · Đã lưu, đang chờ đồng bộ') + '</small></div></div>';
-  }).join('') || '<p>Lượt xem, thêm giỏ và mua sẽ xuất hiện tại đây.</p>';
+      (event.published ? '' : ' · Saved, waiting to sync') + '</small></div></div>';
+  }).join('') || '<p>Your views, cart changes and purchases will appear here.</p>';
 }
 function scheduleRefresh() {
   refreshTimers.forEach(clearTimeout);
@@ -133,7 +136,7 @@ async function record(id, kind) {
   const result = await api('events','POST',{product_id:id,event_type:kind});
   if (kind !== 'view' && byId('detail').open) byId('detail').close();
   if (kind !== 'view' || !result.published) {
-    notify(actions[kind] + ' · ' + productName(id) + (result.published ? '' : ' · Đang chờ đồng bộ'));
+    notify(actions[kind] + ' · ' + productName(id) + (result.published ? '' : ' · Waiting to sync'));
   }
   await activity();
   scheduleRefresh();
@@ -142,12 +145,14 @@ async function details(id) {
   const data = await api('product/' + id);
   const item = data.attributes;
   catalog.set(id,item);
-  byId('detail-body').innerHTML = '<small>Mã sản phẩm ' + id + '</small><h2 id="detail-title">' +
-    esc(title(item)) + '</h2><p class="price">' + esc(price(item)) +
-    '</p><p>Mua mô phỏng sẽ ghi một đơn vào lịch sử của bạn.</p><div class="actions">' +
-    button('cart',id,'Thêm vào giỏ') + button('purchase',id,'Mua mô phỏng',true) + '</div>';
+  byId('detail-body').innerHTML = '<small>Product #' + id + '</small><h2 id="detail-title">' +
+    esc(title(item)) + '</h2><p>Brand: ' + esc(item.brand || 'Unavailable') +
+    '<br>Category: ' + esc(item.category_code || 'Unavailable') +
+    '</p><p class="price">' + esc(price(item)) +
+    '</p><p>A simulated purchase adds an order to your history.</p><div class="actions">' +
+    button('cart',id,'Add to cart') + button('purchase',id,'Simulate purchase',true) + '</div>';
   if (data.similar.items?.length) {
-    byId('detail-body').insertAdjacentHTML('beforeend','<h3 class="related">Sản phẩm tương tự</h3><div class="actions">' +
+    byId('detail-body').insertAdjacentHTML('beforeend','<h3 class="related">Similar products</h3><div class="actions">' +
       data.similar.items.map(sim => button('view',sim.product_id,title(sim) + ' #' + sim.product_id)).join('') + '</div>');
   }
   if (!byId('detail').open) byId('detail').showModal();

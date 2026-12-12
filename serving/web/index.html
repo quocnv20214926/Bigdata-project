@@ -1,45 +1,45 @@
 ﻿<!doctype html>
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>LambdaRec · Cửa hàng</title>
+  <title>LambdaRec · Shop</title>
   <link rel="stylesheet" href="/shop/site.css">
   <script src="/shop/site.js" defer></script>
 </head>
 <body>
   <header><div class="bar"><a class="brand" href="/shop">Lambda<span>Rec</span></a>
-    <nav id="nav" hidden aria-label="Cửa hàng">
-      <a href="#picks">Gợi ý</a><a href="#discover">Khám phá</a>
-      <a href="#cart">Giỏ hàng (<span id="count">0</span>)</a><a href="#history">Lịch sử</a>
+    <nav id="nav" hidden aria-label="Shop">
+      <a href="#picks">For you</a><a href="#discover">Explore</a>
+      <a href="#cart">Cart (<span id="count">0</span>)</a><a href="#history">Activity</a>
     </nav>
-    <div class="account" id="account" hidden><span id="name"></span><button id="logout">Đăng xuất</button></div>
+    <div class="account" id="account" hidden><span id="name"></span><button id="logout">Sign out</button></div>
   </div></header>
   <main>
     <section id="auth" class="login" hidden>
-      <div><h1>Cửa hàng của bạn</h1><p>Đăng nhập để xem sản phẩm theo sở thích và mở lại giỏ hàng của bạn.</p>
-        <aside><strong>Dùng thử với dữ liệu có sẵn</strong><p>Tài khoản <code>demo_512698113</code><br>Mật khẩu <code>1</code></p>
-          <button id="fill">Điền tài khoản demo</button></aside></div>
-      <form id="auth-form"><h2 id="auth-title">Đăng nhập</h2>
-        <label>Tên đăng nhập<input id="username" autocomplete="username" required></label>
-        <label>Mật khẩu<input id="password" type="password" autocomplete="current-password" required></label>
-        <p id="hint" hidden>Bắt đầu tên bằng chữ cái, dài 3–32 ký tự, gồm chữ cái không dấu, số hoặc dấu gạch dưới. Mật khẩu từ 6 ký tự.</p>
-        <p id="error" role="alert"></p><button class="primary" id="submit">Đăng nhập</button>
-        <button type="button" id="switch">Tạo tài khoản mới</button>
+      <div><h1>Your store</h1><p>Sign in to see your recommendations and return to your cart.</p>
+        <aside><strong>Try a demo account</strong><p>Username <code>demo_512698113</code><br>Password <code>1</code></p>
+          <button id="fill">Fill in demo credentials</button></aside></div>
+      <form id="auth-form"><h2 id="auth-title">Sign in</h2>
+        <label>Username<input id="username" autocomplete="username" required></label>
+        <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+        <p id="hint" hidden>Use 3–32 letters, numbers or underscores, starting with a letter. Choose a password with at least 6 characters.</p>
+        <p id="error" role="alert"></p><button class="primary" id="submit">Sign in</button>
+        <button type="button" id="switch">Create a new account</button>
       </form>
     </section>
-    <section id="admin" hidden><h1>Quản trị cửa hàng</h1><button id="dashboard" class="primary">Mở dashboard</button></section>
+    <section id="admin" hidden><h1>Store administration</h1><button id="dashboard" class="primary">Open dashboard</button></section>
     <div id="store" hidden>
-      <section id="picks"><div class="heading"><h1>Dành cho bạn</h1><button id="refresh">Làm mới gợi ý</button></div>
+      <section id="picks"><div class="heading"><h1>For you</h1><button id="refresh">Refresh recommendations</button></div>
         <p id="reason"></p><div class="grid" id="suggestions"></div></section>
-      <section id="discover"><div class="heading"><h2>Đang được quan tâm</h2>
-        <form id="lookup"><input id="product-id" type="text" inputmode="numeric" pattern="[1-9][0-9]*" aria-label="Mã sản phẩm" placeholder="Nhập mã sản phẩm" required><button>Tìm</button></form></div>
+      <section id="discover"><div class="heading"><h2 id="discover-title">Popular products</h2>
+        <form id="lookup"><input id="product-id" type="text" inputmode="numeric" pattern="[1-9][0-9]*" aria-label="Product ID" placeholder="Enter a product ID" required><button>Find</button></form></div>
         <div class="grid" id="trends"></div></section>
-      <div class="columns"><section id="cart"><h2>Giỏ hàng</h2><p>Đơn hàng trong cửa hàng demo được mô phỏng.</p><div id="cart-items"></div></section>
-      <section id="history"><h2>Hoạt động gần đây</h2><p>20 tương tác gần nhất của bạn trên cửa hàng này.</p><div id="events"></div></section></div>
+      <div class="columns"><section id="cart"><h2>Cart</h2><p>This demo simulates checkout. You won’t be charged.</p><div id="cart-items"></div></section>
+      <section id="history"><h2>Recent activity</h2><p>Your last 20 shopping actions.</p><div id="events"></div></section></div>
     </div>
-    <p id="loading" role="status">Đang mở cửa hàng…</p>
+    <p id="loading" role="status">Loading your store…</p>
   </main>
-  <dialog id="detail" aria-labelledby="detail-title"><form method="dialog"><button aria-label="Đóng chi tiết">Đóng ×</button></form><div id="detail-body"></div></dialog>
+  <dialog id="detail" aria-labelledby="detail-title"><form method="dialog"><button aria-label="Close product details">Close ×</button></form><div id="detail-body"></div></dialog>
   <div id="notice" role="status" hidden></div>
 </body>
 </html>
