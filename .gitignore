@@ -9,6 +9,7 @@ data/*
 __pycache__/
 *.pyc
 .venv/
+state/
 venv/
 .ipynb_checkpoints/
 
