@@ -123,8 +123,14 @@ services:
       API_ALPHA: ${API_ALPHA:-0.1}     # weight of rec:batch in the merge (week 8, docs/week-08.md)
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      KAFKA_BOOTSTRAP: kafka:29092
+      KAFKA_TOPIC_EVENTS: ${KAFKA_TOPIC_EVENTS:-events}
+      WEB_DB_PATH: /app/state/web.sqlite3
+      ADMIN_UI_URL: http://localhost:8501
     ports:
       - "8000:8000"
+    volumes:
+      - web-data:/app/state
     restart: unless-stopped
 
   # Streamlit demo (week 6). Reads the API, reads Pair 2 keys in Redis (recent
@@ -145,8 +151,11 @@ services:
       KAFKA_TOPIC_EVENTS: ${KAFKA_TOPIC_EVENTS:-events}
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      WEB_DB_PATH: /app/state/web.sqlite3
     ports:
       - "8501:8501"
+    volumes:
+      - web-data:/app/state
     restart: unless-stopped
 
   # ---- Monitoring (week 7) -------------------------------------------------
@@ -224,3 +233,4 @@ volumes:
   stream-checkpoints:
   prometheus-data:
   grafana-data:
+  web-data:

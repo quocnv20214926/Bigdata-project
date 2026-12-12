@@ -33,6 +33,8 @@ from common.models import HealthResponse, RecommendResponse, SimilarResponse, Tr
 from serving.app import metrics
 from serving.app.redis_repository import RedisRepository
 from serving.app.repository import MockRepository, Repository
+from serving.app.storefront import router as storefront_router
+from common.local_accounts import init_db
 
 API_MODE = os.getenv("API_MODE", "mock").lower()
 K_QUERY = Query(10, ge=1, le=50, description="number of items to return")
@@ -48,6 +50,7 @@ def build_repository(redis_client) -> Repository:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    init_db()
     redis_client = None
     try:
         import redis.asyncio as aioredis
@@ -70,6 +73,7 @@ app = FastAPI(
     description=f"Lambda Architecture recommender. Mode: **{API_MODE}**.",
     lifespan=lifespan,
 )
+app.include_router(storefront_router, tags=["local shop"])
 
 
 @app.exception_handler(RedisError)
