@@ -105,7 +105,7 @@ event time as well (section 5).
 or sessions (`rt:sess`, `user:recent`, `rec:rt`: 1.9 M of the 2.9 M keys) is bounded
 only by a TTL counted in **wall-clock** time. A replay at 186 × real time compresses
 3.2 days of users into 25 minutes, so nothing expires. The co-occurrence state, bounded
-by **event** time (ADR 006), stays small. Memory still grows by 250–470 MB per million
+by **event** time, stays small. Memory still grows by 250–470 MB per million
 events (sub-linear: returning users reuse their keys).
 
 - **In the Docker stack** (`maxmemory 2gb`, `volatile-lru`) a fast replay reaches the

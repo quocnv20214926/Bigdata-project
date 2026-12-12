@@ -97,7 +97,7 @@ Bytes read (MB):
 | Keep **one file per day**, partitioned by `event_date` | already the case | avoids the small-files cost; guarantees date pruning |
 | Consider a **table format** (Delta Lake or Iceberg) on MinIO | `batch/etl.py`, `batch/split.py` | atomic replacement of a day (no half-written day for a reader), time travel to the data of a past nightly run, compaction of small files |
 
-These are Pair 1 decisions (ADR 007); the numbers above are the evidence for them.
+These are Pair 1 decisions; the numbers above are the evidence for them.
 
 ## 6. Reproduce
 

@@ -26,3 +26,6 @@ derby.log
 .DS_Store
 _transfer/
 phan-nguoi-2-tham-khao/
+
+# Scale-test samples are results, keep them
+!docs/scale/*.csv
