@@ -1,12 +1,16 @@
-# Web demo bán hàng chạy trên máy cá nhân
+# Local Web Shop Demo
 
-Web khách hàng: **http://localhost:8000/shop**. Dashboard Streamlit cũ dành cho
-admin: **http://localhost:8501**. Cả hai dùng chung SQLite trong Docker volume
-`recsys_web-data` để lưu tài khoản, giỏ hàng, đơn hàng giả lập và lịch sử tương tác.
+Customer web shop: **http://localhost:8000/shop**. The Streamlit dashboard is
+now for administrators: **http://localhost:8501**. Both share one SQLite database
+in the Docker volume `recsys_web-data`, which stores accounts, carts, simulated
+orders and the interaction history.
 
-## Khởi động
+The storefront's own interface is in Vietnamese (the demo audience); this guide,
+like the rest of the repository, is in English.
 
-Chạy trong thư mục gốc của repository bằng PowerShell:
+## Start
+
+From the repository root, in PowerShell:
 
 ```powershell
 . .\scripts\load-env.ps1
@@ -14,15 +18,15 @@ dc up -d --build redis kafka kafka-init streaming api ui
 dc ps
 ```
 
-Nếu Redis chưa có dữ liệu gợi ý, chạy lại các bước nạp dữ liệu, batch và replay
-theo hướng dẫn demo hiện có của repository. Web vẫn mở được khi chưa có dữ liệu,
-nhưng danh sách sản phẩm và gợi ý sẽ trống.
+If Redis has no recommendation data yet, run the data loading, batch and replay
+steps of the existing demo guide ([demo-guide.md](demo-guide.md)). The shop opens
+without data, but the product and recommendation lists are empty.
 
-## Tài khoản
+## Accounts
 
-Sáu tài khoản demo đều có mật khẩu `1`:
+Six demo accounts, all with the password `1`:
 
-| Username | User ID trong dữ liệu lịch sử |
+| Username | User ID in the historical data |
 | --- | ---: |
 | `demo_512698113` | 512698113 |
 | `demo_529147636` | 529147636 |
@@ -31,36 +35,38 @@ Sáu tài khoản demo đều có mật khẩu `1`:
 | `demo_551316488` | 551316488 |
 | `demo_529365373` | 529365373 |
 
-Admin: `admin` / `1`. Đăng nhập ở trang cửa hàng sẽ chuyển đến dashboard;
-vào thẳng cổng 8501 cũng có biểu mẫu đăng nhập admin. Tài khoản mới được tạo
-bằng nút **Tạo tài khoản mới**, với username dài 3–32 ký tự và mật khẩu tối thiểu
-6 ký tự. Các username demo chỉ là bí danh cho ID số có sẵn, không phải tên
-người dùng hoặc mật khẩu lấy từ bộ dữ liệu REES46.
+Administrator: `admin` / `1`. Signing in on the shop page as admin redirects to the
+dashboard; port 8501 also has its own admin login form. New accounts are created
+with the **Create a new account** button (*Tạo tài khoản mới*): username of 3–32 characters, password of at least 6 characters. The demo
+usernames are only aliases of existing numeric IDs, not names or passwords from
+the REES46 dataset.
 
-## Kịch bản trình diễn
+## Demo script
 
-1. Chọn **Điền tài khoản demo**, rồi **Đăng nhập**. Xem mục **Dành cho bạn** và **Đang được quan tâm**.
-2. Mở **Xem chi tiết** để ghi `view`, **Thêm vào giỏ** để ghi `cart`, rồi chọn **Mua mô phỏng** trong chi tiết để ghi `purchase`.
-3. Xem mục **Hoạt động gần đây**. Sau vài giây nhấn **Làm mới gợi ý** để quan sát gợi ý
-   được cập nhật qua Kafka → Spark Streaming → Redis.
-4. Đăng xuất, tạo một tài khoản mới. Tài khoản mới bắt đầu bằng gợi ý thịnh
-   hành và dần có gợi ý theo tương tác. Giỏ hàng và mua hàng chỉ là mô phỏng,
-   không có thanh toán thật.
-5. Đăng nhập `admin` / `1` để xem dashboard kỹ thuật như trước, gồm gợi ý,
-   xu hướng, độ tương tự và đánh giá.
+1. Choose **Fill in a demo account** (*Điền tài khoản demo*), then **Sign in** (*Đăng nhập*). Look at **For you** (*Dành cho bạn*) and
+   **Trending now** (*Đang được quan tâm*).
+2. Open **View details** (*Xem chi tiết*) to record a `view`, **Add to cart** (*Thêm vào giỏ*) to record a `cart`,
+   then **Simulated purchase** (*Mua mô phỏng*) in the details to record a `purchase`.
+3. Look at **Recent activity** (*Hoạt động gần đây*). After a few seconds press **Refresh
+   recommendations** (*Làm mới gợi ý*) to see them updated through Kafka → Spark Streaming → Redis.
+4. Sign out and create a new account. A new account starts with trending
+   recommendations and gets personal ones as it interacts. Cart and purchase are
+   simulated: there is no real payment.
+5. Sign in as `admin` / `1` to see the technical dashboard as before:
+   recommendations, trending, similarity and evaluation.
 
-Backend tự xác định `user_id` số từ phiên đăng nhập; trình duyệt không được tự
-chọn ID khi phát sự kiện. Sự kiện được lưu vào SQLite rồi gửi sang Kafka theo
-schema `Event` hiện có. Nếu Kafka tạm thời không sẵn sàng, sự kiện vẫn được lưu
-và sẽ được thử gửi lại khi có tương tác tiếp theo.
+The backend takes the numeric `user_id` from the login session; the browser cannot
+choose an ID when it sends an event. Events are saved in SQLite, then sent to Kafka
+with the existing `Event` schema. If Kafka is temporarily unavailable, the event is
+kept and sent again with the next interaction.
 
-Do replayer dùng thời gian lịch sử năm 2019, sự kiện tạo từ web được đóng dấu
-ngay sau đồng hồ sự kiện Spark hiện tại để phục vụ demo. Tài khoản mới được cấp
-ID từ dải 2.000.000.000 để phù hợp giới hạn số nguyên 32 bit của Spark ALS.
-Batch ALS hiện không tự huấn luyện lại từ các sự kiện web mới; phần real-time
-xử lý chúng ngay qua Kafka và Spark.
+Because the replayer uses 2019 times, events created on the web are stamped just
+after the current Spark event-time clock, for the demo. New accounts get IDs from
+2,000,000,000 upwards, within the 32-bit integer limit of Spark ALS. The batch ALS
+does not retrain on the new web events by itself; the real-time layer processes
+them at once through Kafka and Spark.
 
-Các endpoint gợi ý nghiên cứu cũ vẫn mở để tương thích. Mật khẩu `1` chỉ dùng
-cho demo local; không mở stack này ra Internet. Để giữ tài khoản, dùng `dc down`
-**không có `-v`**. `dc down -v` sẽ xóa volume SQLite cùng các volume Redis và
-checkpoint.
+The earlier research recommendation endpoints stay open for compatibility. The
+password `1` is for a local demo only: do not expose this stack to the Internet.
+To keep the accounts, use `dc down` **without `-v`**; `dc down -v` deletes the SQLite
+volume together with the Redis and checkpoint volumes.

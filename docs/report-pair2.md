@@ -146,12 +146,32 @@ retention, compute `sim:cooc`, `rec:rt` and trending exactly as now, and replace
 ALS by a periodically retrained model fed from the same topic; the nightly job
 would become a scheduled replay, which in practice is the batch layer again.
 
-## 5. Limits and future work
+## 5. Behaviour at scale (after week 10)
 
-- The speed layer was measured on one machine (2 cores); Kafka has one broker
-  and Spark runs in local mode.
-- The Pair 2 replay processes about 500 events/s (the real sinks, one micro-batch
-  at a time); full-day runs take about an hour.
+`docs/scale-test-speed.md`: 4 million real events (3.2 days of October) through the
+production streaming job on one 2-core machine.
+
+| Measure | Result |
+|---|---|
+| Throughput | 2,678 events/s on average (186 × real time; October averages 16 events/s) |
+| Micro-batch of 50,000 events | 13 s at the start, about 20 s after 3 M events |
+| Cost per micro-batch | about 2.7 s fixed + 0.24 ms per event: 1,760 /s with 10,000-event batches, 5,000 /s with 200,000 |
+| Shuffle partitions on 2 cores | 6 best (3,458 /s), 2 → 3,173 /s, 12 → 2,761 /s |
+| Redis after 4 M events | 1,377 MB, 2.87 M keys; per-user and session keys are 1.9 M of them |
+
+Memory, not throughput, is the first limit: per-user keys expire by wall-clock TTLs,
+so a fast replay keeps every user replayed; with Docker's 2 GB Redis a full-speed
+replay reaches `maxmemory` after about 6.5–7 M events and `volatile-lru` starts evicting
+speed-layer keys (batch keys have no TTL and are safe).
+
+## 6. Limits and future work
+
+- One 2-core machine; Kafka has one broker and Spark runs in local mode. The scale
+  test used a file source; the Docker version with Kafka is `scripts/scale-test.ps1`.
+- Per-user state (`user:recent`, `rec:rt`, `rt:sess`) is bounded by wall-clock TTLs
+  only; event-time expiry, as for the co-occurrence buckets, would bound it during replays.
+- The Pair 2 replay evaluation processes about 500 events/s (the real sinks, one
+  micro-batch at a time); full-day runs take about an hour.
 - `sim:cooc` is noisy for rarely viewed products; products without co-views get
   no `rec:rt` (5 % of the targets, served by the fallback).
 - A "recently viewed" row would serve the cart case directly (98 % of carts follow

@@ -1,0 +1,523 @@
+{
+  "input": [
+    "/mnt/user-data/uploads/Bigdata-project/_transfer/oct_4m.csv.gz"
+  ],
+  "input_bytes": 185647868,
+  "rows": 3997940,
+  "days": [
+    "2019-10-01",
+    "2019-10-02",
+    "2019-10-03",
+    "2019-10-04"
+  ],
+  "query_day": "2019-10-03",
+  "query_user": 512475445,
+  "repeat": 3,
+  "cores": 2,
+  "layouts": {
+    "csv": {
+      "description": "CSV, uncompressed (as downloaded)",
+      "bytes": 538128087,
+      "files": 1,
+      "write_s": 6.9,
+      "bytes_per_row": 134.6,
+      "queries": {
+        "q1_count": {
+          "median_s": 0.89,
+          "runs_s": [
+            0.91,
+            0.75,
+            0.89
+          ],
+          "input_bytes": 542627131
+        },
+        "q2_one_day": {
+          "median_s": 4.3,
+          "runs_s": [
+            5.42,
+            4.3,
+            4.29
+          ],
+          "input_bytes": 542627131
+        },
+        "q3_two_columns": {
+          "median_s": 2.02,
+          "runs_s": [
+            2.52,
+            1.98,
+            2.02
+          ],
+          "input_bytes": 542627131
+        },
+        "q4_one_user": {
+          "median_s": 4.24,
+          "runs_s": [
+            4.62,
+            4.19,
+            4.24
+          ],
+          "input_bytes": 542627131
+        },
+        "q5_full_scan": {
+          "median_s": 4.8,
+          "runs_s": [
+            4.99,
+            4.58,
+            4.8
+          ],
+          "input_bytes": 542627131
+        },
+        "q6_one_day_all_columns": {
+          "median_s": 4.03,
+          "runs_s": [
+            4.03,
+            3.69,
+            4.08
+          ],
+          "input_bytes": 542627131
+        }
+      }
+    },
+    "csv_gzip": {
+      "description": "CSV, gzip",
+      "bytes": 155438247,
+      "files": 1,
+      "write_s": 12.6,
+      "bytes_per_row": 38.9,
+      "queries": {
+        "q1_count": {
+          "median_s": 2.16,
+          "runs_s": [
+            2.2,
+            1.92,
+            2.16
+          ],
+          "input_bytes": 156652627
+        },
+        "q2_one_day": {
+          "median_s": 7.56,
+          "runs_s": [
+            7.48,
+            7.65,
+            7.56
+          ],
+          "input_bytes": 156652627
+        },
+        "q3_two_columns": {
+          "median_s": 4.62,
+          "runs_s": [
+            4.59,
+            5.04,
+            4.62
+          ],
+          "input_bytes": 156652627
+        },
+        "q4_one_user": {
+          "median_s": 8.52,
+          "runs_s": [
+            8.71,
+            8.5,
+            8.52
+          ],
+          "input_bytes": 156652627
+        },
+        "q5_full_scan": {
+          "median_s": 10.94,
+          "runs_s": [
+            11.0,
+            10.62,
+            10.94
+          ],
+          "input_bytes": 156652627
+        },
+        "q6_one_day_all_columns": {
+          "median_s": 8.44,
+          "runs_s": [
+            8.23,
+            8.44,
+            8.47
+          ],
+          "input_bytes": 156652627
+        }
+      }
+    },
+    "parquet_snappy": {
+      "description": "Parquet, snappy, no partitions",
+      "bytes": 135122629,
+      "files": 5,
+      "write_s": 5.6,
+      "bytes_per_row": 33.8,
+      "queries": {
+        "q1_count": {
+          "median_s": 0.09,
+          "runs_s": [
+            0.19,
+            0.07,
+            0.09
+          ],
+          "input_bytes": 45606
+        },
+        "q2_one_day": {
+          "median_s": 0.24,
+          "runs_s": [
+            0.41,
+            0.24,
+            0.19
+          ],
+          "input_bytes": 233226
+        },
+        "q3_two_columns": {
+          "median_s": 0.39,
+          "runs_s": [
+            0.46,
+            0.39,
+            0.26
+          ],
+          "input_bytes": 8118822
+        },
+        "q4_one_user": {
+          "median_s": 0.69,
+          "runs_s": [
+            1.32,
+            0.69,
+            0.67
+          ],
+          "input_bytes": 136752079
+        },
+        "q5_full_scan": {
+          "median_s": 1.11,
+          "runs_s": [
+            1.17,
+            1.11,
+            1.06
+          ],
+          "input_bytes": 136174617
+        },
+        "q6_one_day_all_columns": {
+          "median_s": 0.44,
+          "runs_s": [
+            0.51,
+            0.44,
+            0.42
+          ],
+          "input_bytes": 38014254
+        }
+      }
+    },
+    "parquet_zstd": {
+      "description": "Parquet, zstd, no partitions",
+      "bytes": 68943871,
+      "files": 5,
+      "write_s": 4.4,
+      "bytes_per_row": 17.2,
+      "queries": {
+        "q1_count": {
+          "median_s": 0.1,
+          "runs_s": [
+            0.1,
+            0.14,
+            0.06
+          ],
+          "input_bytes": 45210
+        },
+        "q2_one_day": {
+          "median_s": 0.16,
+          "runs_s": [
+            0.16,
+            0.16,
+            0.17
+          ],
+          "input_bytes": 233092
+        },
+        "q3_two_columns": {
+          "median_s": 0.28,
+          "runs_s": [
+            0.23,
+            0.35,
+            0.28
+          ],
+          "input_bytes": 7790746
+        },
+        "q4_one_user": {
+          "median_s": 0.53,
+          "runs_s": [
+            0.53,
+            0.51,
+            0.56
+          ],
+          "input_bytes": 69936969
+        },
+        "q5_full_scan": {
+          "median_s": 0.92,
+          "runs_s": [
+            0.92,
+            0.92,
+            0.97
+          ],
+          "input_bytes": 69490459
+        },
+        "q6_one_day_all_columns": {
+          "median_s": 0.42,
+          "runs_s": [
+            0.48,
+            0.42,
+            0.4
+          ],
+          "input_bytes": 19526872
+        }
+      }
+    },
+    "parquet_zstd_date": {
+      "description": "Parquet, zstd, partitioned by event_date, one file per day (the project's layout)",
+      "bytes": 68927591,
+      "files": 4,
+      "write_s": 4.9,
+      "bytes_per_row": 17.2,
+      "queries": {
+        "q1_count": {
+          "median_s": 0.08,
+          "runs_s": [
+            0.12,
+            0.08,
+            0.08
+          ],
+          "input_bytes": 43826
+        },
+        "q2_one_day": {
+          "median_s": 0.15,
+          "runs_s": [
+            0.22,
+            0.14,
+            0.15
+          ],
+          "input_bytes": 157304
+        },
+        "q3_two_columns": {
+          "median_s": 0.35,
+          "runs_s": [
+            0.42,
+            0.35,
+            0.25
+          ],
+          "input_bytes": 7789362
+        },
+        "q4_one_user": {
+          "median_s": 0.53,
+          "runs_s": [
+            0.63,
+            0.53,
+            0.44
+          ],
+          "input_bytes": 69916386
+        },
+        "q5_full_scan": {
+          "median_s": 0.98,
+          "runs_s": [
+            1.23,
+            0.95,
+            0.98
+          ],
+          "input_bytes": 69478252
+        },
+        "q6_one_day_all_columns": {
+          "median_s": 0.41,
+          "runs_s": [
+            0.45,
+            0.38,
+            0.41
+          ],
+          "input_bytes": 19469074
+        }
+      }
+    },
+    "parquet_zstd_date_sorted": {
+      "description": "same, rows sorted by user_id inside each day",
+      "bytes": 55622364,
+      "files": 4,
+      "write_s": 7.8,
+      "bytes_per_row": 13.9,
+      "queries": {
+        "q1_count": {
+          "median_s": 0.08,
+          "runs_s": [
+            0.08,
+            0.08,
+            0.07
+          ],
+          "input_bytes": 43544
+        },
+        "q2_one_day": {
+          "median_s": 0.11,
+          "runs_s": [
+            0.15,
+            0.11,
+            0.11
+          ],
+          "input_bytes": 91640
+        },
+        "q3_two_columns": {
+          "median_s": 0.25,
+          "runs_s": [
+            0.28,
+            0.23,
+            0.25
+          ],
+          "input_bytes": 7461400
+        },
+        "q4_one_user": {
+          "median_s": 0.13,
+          "runs_s": [
+            0.21,
+            0.13,
+            0.11
+          ],
+          "input_bytes": 7920280
+        },
+        "q5_full_scan": {
+          "median_s": 1.08,
+          "runs_s": [
+            0.94,
+            1.08,
+            1.16
+          ],
+          "input_bytes": 56069490
+        },
+        "q6_one_day_all_columns": {
+          "median_s": 0.46,
+          "runs_s": [
+            0.46,
+            0.48,
+            0.43
+          ],
+          "input_bytes": 15671408
+        }
+      }
+    },
+    "parquet_zstd_small_files": {
+      "description": "same partitions, 200 small files per day (anti-pattern)",
+      "bytes": 92591036,
+      "files": 800,
+      "write_s": 16.8,
+      "bytes_per_row": 23.2,
+      "queries": {
+        "q1_count": {
+          "median_s": 0.65,
+          "runs_s": [
+            0.73,
+            0.65,
+            0.56
+          ],
+          "input_bytes": 3521384
+        },
+        "q2_one_day": {
+          "median_s": 0.28,
+          "runs_s": [
+            0.24,
+            0.28,
+            0.29
+          ],
+          "input_bytes": 14033188
+        },
+        "q3_two_columns": {
+          "median_s": 0.97,
+          "runs_s": [
+            0.99,
+            0.97,
+            0.81
+          ],
+          "input_bytes": 50963679
+        },
+        "q4_one_user": {
+          "median_s": 1.24,
+          "runs_s": [
+            1.32,
+            1.15,
+            1.24
+          ],
+          "input_bytes": 98579188
+        },
+        "q5_full_scan": {
+          "median_s": 1.39,
+          "runs_s": [
+            1.49,
+            1.39,
+            1.22
+          ],
+          "input_bytes": 96034544
+        },
+        "q6_one_day_all_columns": {
+          "median_s": 0.5,
+          "runs_s": [
+            0.38,
+            0.51,
+            0.5
+          ],
+          "input_bytes": 26778253
+        }
+      }
+    },
+    "parquet_zstd_shuffled": {
+      "description": "Parquet, zstd, no partitions, rows in random order (no clustering by date)",
+      "bytes": 138345070,
+      "files": 5,
+      "write_s": 11.6,
+      "bytes_per_row": 34.6,
+      "queries": {
+        "q1_count": {
+          "median_s": 0.13,
+          "runs_s": [
+            0.24,
+            0.12,
+            0.13
+          ],
+          "input_bytes": 55652
+        },
+        "q2_one_day": {
+          "median_s": 0.27,
+          "runs_s": [
+            0.55,
+            0.27,
+            0.24
+          ],
+          "input_bytes": 600136
+        },
+        "q3_two_columns": {
+          "median_s": 0.41,
+          "runs_s": [
+            1.03,
+            0.41,
+            0.36
+          ],
+          "input_bytes": 8001892
+        },
+        "q4_one_user": {
+          "median_s": 0.87,
+          "runs_s": [
+            1.41,
+            0.79,
+            0.87
+          ],
+          "input_bytes": 139577455
+        },
+        "q5_full_scan": {
+          "median_s": 1.46,
+          "runs_s": [
+            1.49,
+            1.46,
+            1.26
+          ],
+          "input_bytes": 139453571
+        },
+        "q6_one_day_all_columns": {
+          "median_s": 0.55,
+          "runs_s": [
+            0.68,
+            0.55,
+            0.53
+          ],
+          "input_bytes": 57907272
+        }
+      }
+    }
+  }
+}

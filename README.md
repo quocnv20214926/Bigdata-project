@@ -75,6 +75,8 @@ demo script and the measurements to rerun, is [docs/run-guide.md](docs/run-guide
 - Weekly reports: `docs/week-01.md` to `docs/week-10.md`
 - [Demo guide](docs/demo-guide.md) and [run guide](docs/run-guide.md)
 - [Final report, Pair 2 sections](docs/report-pair2.md)
+- Measurements at scale: [speed-layer scale test](docs/scale-test-speed.md), [storage layout benchmark](docs/storage-benchmark.md)
+- [Real-time reliability verification](docs/realtime-reliability-test.md), [local web shop demo](docs/local-shop.md)
 - Each folder has a README explaining how to run it
 
 ## Status

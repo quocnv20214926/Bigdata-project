@@ -28,6 +28,7 @@ coordinates. The query checkpoint is under `CHECKPOINT_LOCATION/events`.
 | `sinks/products.py` | `rt:prod:*`: category, brand, price of each product (read by the API) |
 | `redis_conn.py` | One Redis client per Python worker |
 | `monitoring/exporter.py` | Prometheus exporter: stream progress, Kafka end offsets, Redis memory and keys (week 7) |
+| `benchmark/` | Scale test: sampler and report ([README](benchmark/README.md), results in `docs/scale-test-speed.md`) |
 | `evaluation/replay_eval.py` | Speed-only offline evaluation: replay through these sinks, next-item Hit Rate (week 7) |
 | `tests/` | Unit tests, file-source Spark test, opt-in real Kafka → Spark → Redis test |
 

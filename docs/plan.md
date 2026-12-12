@@ -203,11 +203,13 @@ The team works in 2 fixed pairs, each owning one pipeline. The detailed weekly a
 
 ## 9. Success Criteria
 
-- [ ] End-to-end run with a single Docker Compose command
+- [x] End-to-end run with a single Docker Compose command: `dcall up -d --build` / `scripts/stack.sh up -d --build` (week 8); `scripts/check_stack.py` 14 ok, 0 failures on Docker (`docs/realtime-reliability-test.md`)
 - [x] ALS beats the Popularity baseline on NDCG@10 (week 3: 0.1158 vs 0.0691, `docs/week-03.md`)
-- [ ] Batch + speed beats batch-only on Hit Rate@10, especially for new users
-- [ ] API reaches p95 < 100ms at the target load
-- [ ] Batch job runs automatically via Airflow, with a monitoring dashboard
+- [x] Batch + speed beats batch-only on Hit Rate@10, especially for new users — **on the next product the user has not touched**: Hit Rate@10 0.2348 vs 0.0833, and 0.1787 vs 0.0328 NDCG@10 for users with only recent activity (`docs/week-08.md`, Pair 1 replay of 11-16). **Not on carts**: batch only stays best there (Hit Rate@10 0.2114 vs 0.2002), because 98 % of carts follow a view of the same product
+- [x] API reaches p95 < 100ms at the target load: 24 ms at 500 requests/s, 62 ms at 961 requests/s (`docs/week-06.md`, `docs/loadtest/`)
+- [x] Batch job runs automatically via Airflow, with a monitoring dashboard: DAG `nightly_batch`, all 9 tasks succeeded in Docker (`docs/week-05.md`, `docs/nightly-week05-airflow.json`); task monitoring in the Airflow UI, pipeline and API monitoring in Grafana (`docs/week-07.md`)
+
+Measured at scale after week 10: speed-layer scale test (`docs/scale-test-speed.md`) and storage layout benchmark (`docs/storage-benchmark.md`).
 
 ## 10. Weekly Report Convention
 
