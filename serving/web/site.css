@@ -1,0 +1,60 @@
+﻿* { box-sizing: border-box }
+:root { color-scheme: light; --ink: #192c31; --muted: #536568; --accent: #185751; --line: #d3dfda; --paper: #f6f8f4 }
+html { scroll-padding-top: 6rem }
+body { margin: 0; color: var(--ink); background: var(--paper); font: 16px/1.5 system-ui, sans-serif }
+[hidden] { display: none !important }
+header { position: sticky; top: 0; background: white; border-bottom: 1px solid var(--line); z-index: 2 }
+.bar, main { max-width: 1240px; margin: auto; padding: 0 clamp(16px,4vw,52px) }
+.bar, nav, .account, .heading, #lookup, .actions { display: flex; align-items: center; gap: .65rem }
+.bar { min-height: 68px; justify-content: space-between }
+a { color: var(--accent) }
+.brand { color: var(--ink); font: bold 1.6rem Georgia, serif; text-decoration: none }
+.brand span { color: #387869 }
+nav a { text-decoration: none; padding: .45rem; font-weight: 600 }
+nav a:hover { text-decoration: underline }
+.account, small, p { color: var(--muted) }
+h1, h2, h3, p { margin: 0 0 .75rem }
+h1, h2 { font-family: Georgia, serif; line-height: 1.2 }
+h1 { font-size: clamp(2rem,4vw,3rem) }
+h2 { font-size: clamp(1.55rem,3vw,2.1rem) }
+main { padding-bottom: 4rem }
+section { padding-top: 2.5rem }
+.heading { justify-content: space-between; flex-wrap: wrap; margin-bottom: .75rem }
+.heading > * { margin: 0 }
+button, input { font: inherit; border: 1px solid #b7cac2; border-radius: .55rem; padding: .55rem .85rem }
+button { cursor: pointer; color: var(--accent); background: white; font-weight: 600 }
+button:hover { background: #e8f1eb }
+button.primary { color: white; background: var(--accent); border-color: var(--accent) }
+button:disabled { opacity: .6; cursor: wait }
+:focus-visible { outline: 3px solid #cf762f; outline-offset: 2px }
+input { min-width: 0; max-width: 100%; background: white }
+.grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(225px,100%),1fr)); gap: 1rem }
+.card, aside, #auth-form, .columns section { padding: 1.15rem; background: white; border: 1px solid var(--line); border-radius: .85rem }
+.card { display: flex; flex-direction: column; border-top: 4px solid #709c8a }
+.card[data-tone="electronics"] { border-top-color: #6884ab }
+.card[data-tone="auto"] { border-top-color: #bf865d }
+.card small, .rowsmall { font-size: .82rem }
+.card h3 { margin: .25rem 0; line-height: 1.4 }
+.price { margin: auto 0 .8rem; font-weight: 700 }
+.actions { flex-wrap: wrap }
+.actions button, .account button { font-size: .88rem }
+.columns, .login { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(16px,4vw,55px); margin-top: 3rem }
+.login { max-width: 900px; margin: 8vh auto; align-items: center }
+aside { background: #eaf2e9; margin-top: 1.5rem }
+#auth-form label { display: grid; gap: .25rem; margin: .8rem 0 }
+#hint, #error { font-size: .87rem }
+#error { color: #a23226 }
+.row { border-top: 1px solid var(--line); padding: .65rem 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem }
+.row small { display: block }
+dialog { width: min(480px,94vw); border: 0; border-radius: 1rem; padding: 1.5rem; color: var(--ink) }
+dialog::backdrop { background: #12252999 }
+dialog form { text-align: right }
+#notice { position: fixed; z-index: 4; bottom: 1rem; left: 50%; transform: translateX(-50%); background: #163c37; color: white; border-radius: .7rem; padding: .8rem 1rem; width: max-content; max-width: 90vw; box-shadow: 0 5px 24px #173c3726 }
+@media (max-width: 760px) {
+  html { scroll-padding-top: 8rem }
+  .bar { flex-wrap: wrap; gap: 0; padding-block: .45rem }
+  nav { order: 3; width: 100%; overflow: auto; white-space: nowrap; font-size: .9rem }
+  nav a { padding: .35rem .2rem }
+  .columns, .login { grid-template-columns: 1fr; margin-top: 1.25rem }
+  .account span { max-width: 8rem; overflow: hidden; text-overflow: ellipsis }
+}
